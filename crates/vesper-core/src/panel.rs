@@ -6,7 +6,7 @@ use crate::error::VesperError;
 /// A feature panel that exposes its schema, preview visibility, and event handling.
 pub trait FeaturePanel {
     /// Whether this panel shows a preview frame.
-    const SHOW_PREVIEW: bool;
+    fn show_preview(&self) -> bool;
 
     /// Returns the panel's identity.
     fn id(&self) -> &str;

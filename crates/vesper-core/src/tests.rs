@@ -699,7 +699,9 @@ mod tests {
     struct TestPanel;
 
     impl FeaturePanel for TestPanel {
-        const SHOW_PREVIEW: bool = true;
+        fn show_preview(&self) -> bool {
+            true
+        }
 
         fn id(&self) -> &str {
             "test"
@@ -719,11 +721,9 @@ mod tests {
     }
 
     #[test]
-    fn feature_panel_exposes_show_preview_const() {
-        // `show_preview: bool` is a static, schema-level fact: const-equal
-        // to a runtime bool keeps the assertion meaningful for clippy.
-        let expected: bool = true;
-        assert_eq!(<TestPanel as FeaturePanel>::SHOW_PREVIEW, expected);
+    fn feature_panel_exposes_show_preview_method() {
+        let panel = TestPanel;
+        assert!(panel.show_preview());
     }
 
     // ── VesperError ─────────────────────────────────────────────────
