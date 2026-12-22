@@ -9,6 +9,11 @@ publish = false
 slint = { version = "=1.19.1", features = ["backend-winit-wayland", "renderer-winit-femtovg", "unstable-winit-030", "unstable-fontique-012"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+toml = "0.8"
+serde = { version = "1", features = ["derive"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
+
+[dev-dependencies]
+tempfile = "3"
