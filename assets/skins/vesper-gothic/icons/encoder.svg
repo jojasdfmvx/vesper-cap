@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-labelledby="encoder-title">
+  <title id="encoder-title">Encoder chip</title>
+  <g fill="none" stroke="#68686D" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">
+    <rect x="6.5" y="6.5" width="11" height="11" rx="1.4"/>
+    <path d="M9.5 10h5M9.5 12h5M9.5 14h3"/>
+    <path d="M9 3.5v3m3-3v3m3-3v3m-6 11v3m3-3v3m3-3v3M3.5 9h3m-3 3h3m-3 3h3m11-6h3m-3 3h3m-3 3h3"/>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-labelledby="replay-title">
+  <title id="replay-title">Replay buffer</title>
+  <g fill="none" stroke="#68686D" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+    <path d="M18.8 8.5A7.5 7.5 0 1 0 19.4 13"/>
+    <path d="M18.8 4.5v4.8H14"/>
+  </g>
+  <path d="m10 9.6 5.2 2.9-5.2 2.9z" fill="#68686D" stroke="#68686D" stroke-linejoin="round" stroke-width="0.8"/>
+</svg>
