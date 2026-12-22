@@ -1,7 +1,7 @@
 //! Schema-driven configuration controls.
 
 /// Configuration for a recording session.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordingConfig {
     /// The monitor to capture.
     pub monitor_id: u32,

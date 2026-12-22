@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/vesper-core"]
+members = ["crates/vesper-core", "crates/vesper-config"]
 
 [workspace.package]
 edition = "2021"
