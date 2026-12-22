@@ -1,0 +1,269 @@
+//! Domain-side (non-serializable) configuration model and the serializable
+//! `ConfigFile` TOML shape, with conversions between the two.
+//!
+//! `vesper-core` owns `RecordingConfig` (serde-free); this crate owns
+//! `AudioConfig` and the composed `VesperConfig`, plus the serde-deriving
+//! `ConfigFile` used for TOML load/save.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use vesper_core::RecordingConfig;
+
+use crate::error::ConfigError;
+
+/// The supported config file `version`.
+///
+/// v0.1 has exactly one version; no migration framework is introduced.
+pub const SUPPORTED_VERSION: i32 = 1;
+
+/// Minimum supported frames-per-second value.
+pub const MIN_FPS: u32 = 1;
+/// Maximum supported frames-per-second value.
+pub const MAX_FPS: u32 = 240;
+
+/// Audio capture settings.
+///
+/// v0.1: PC audio loopback, microphone enablement, and microphone device
+/// selection. Values are visible UI settings under MockBackend; no audio is
+/// actually recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioConfig {
+    /// Whether the PC audio loopback source is captured.
+    pub pc_audio: bool,
+    /// Whether the microphone is enabled.
+    pub microphone_enabled: bool,
+    /// The selected microphone device identifier.
+    pub microphone: String,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            pc_audio: true,
+            microphone_enabled: false,
+            microphone: "default".to_string(),
+        }
+    }
+}
+
+/// The full user-facing configuration for v0.1.
+///
+/// This is the domain side of the config boundary: validated, non-serializable
+/// (no `serde` derives here so `vesper-core`-style types stay plain).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VesperConfig {
+    /// Recording session settings (core domain type).
+    pub recording: RecordingConfig,
+    /// Audio capture settings.
+    pub audio: AudioConfig,
+}
+
+// Removing the manual Default impl.
+
+impl VesperConfig {
+    /// Validate this configuration against the v0.1 schema.
+    ///
+    /// Returns an actionable [`ConfigError::Validation`] describing the first
+    /// invalid field, or `Ok(())` if every value is within its supported range.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if !(MIN_FPS..=MAX_FPS).contains(&self.recording.fps) {
+            return Err(ConfigError::Validation {
+                key: "fps".to_string(),
+                message: format!(
+                    "fps must be in {MIN_FPS}..={MAX_FPS}, found {}",
+                    self.recording.fps
+                ),
+            });
+        }
+        if self.audio.microphone.is_empty() {
+            return Err(ConfigError::Validation {
+                key: "microphone".to_string(),
+                message: "microphone must be a non-empty device identifier".to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The serializable TOML file shape.
+///
+/// Missing sections and fields fall back to documented defaults; unknown keys
+/// are rejected so typos in hand-edited files surface as an actionable parse
+/// error instead of being silently ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigFile {
+    /// Config schema version (exactly 1 in v0.1).
+    #[serde(default = "default_version")]
+    pub version: i32,
+    /// Capture (monitor + FPS) settings.
+    #[serde(default)]
+    pub capture: CaptureFile,
+    /// Audio settings.
+    #[serde(default)]
+    pub audio: AudioFile,
+}
+
+/// Capture settings as stored in the TOML file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureFile {
+    /// The monitor to capture (index into the engine's device list).
+    #[serde(default = "default_monitor_id")]
+    pub monitor_id: u32,
+    /// Target frames per second.
+    #[serde(default = "default_fps")]
+    pub fps: u32,
+}
+
+/// Audio settings as stored in the TOML file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioFile {
+    /// Whether PC audio is captured.
+    #[serde(default = "default_pc_audio")]
+    pub pc_audio: bool,
+    /// Whether the microphone is enabled.
+    #[serde(default = "default_microphone_enabled")]
+    pub microphone_enabled: bool,
+    /// The selected microphone device identifier.
+    #[serde(default = "default_microphone")]
+    pub microphone: String,
+}
+
+/// `ConfigFile` conversions and serde defaults.
+impl ConfigFile {
+    /// The default TOML file content (what is written on first launch and what
+    /// is returned when the file is missing or corrupt).
+    pub fn default_file() -> Self {
+        Self {
+            version: SUPPORTED_VERSION,
+            capture: CaptureFile {
+                monitor_id: default_monitor_id(),
+                fps: default_fps(),
+            },
+            audio: AudioFile {
+                pc_audio: default_pc_audio(),
+                microphone_enabled: default_microphone_enabled(),
+                microphone: default_microphone(),
+            },
+        }
+    }
+
+    /// Convert a domain [`VesperConfig`] into the serializable file shape.
+    ///
+    /// This is the `from_config()` direction: domain -> file.
+    pub fn from_config(config: &VesperConfig) -> Self {
+        Self {
+            version: SUPPORTED_VERSION,
+            capture: CaptureFile {
+                monitor_id: config.recording.monitor_id,
+                fps: config.recording.fps,
+            },
+            audio: AudioFile {
+                pc_audio: config.audio.pc_audio,
+                microphone_enabled: config.audio.microphone_enabled,
+                microphone: config.audio.microphone.clone(),
+            },
+        }
+    }
+
+    /// Convert this file shape into a validated domain [`VesperConfig`].
+    ///
+    /// This is the `into_config()` direction: file -> domain. The returned
+    /// config is always valid (missing fields are filled with defaults, so the
+    /// only way this is called with an invalid value is a caller that mutated
+    /// the struct after deserialization; such values are validated by
+    /// `VesperConfig::validate`).
+    pub fn into_config(self) -> VesperConfig {
+        VesperConfig {
+            recording: RecordingConfig {
+                monitor_id: self.capture.monitor_id,
+                fps: self.capture.fps,
+            },
+            audio: AudioConfig {
+                pc_audio: self.audio.pc_audio,
+                microphone_enabled: self.audio.microphone_enabled,
+                microphone: self.audio.microphone,
+            },
+        }
+    }
+
+    /// Check that this file's `version` is supported by this build.
+    pub fn check_version(&self) -> Result<(), ConfigError> {
+        if self.version != SUPPORTED_VERSION {
+            return Err(ConfigError::UnsupportedVersion {
+                found: self.version,
+                path: std::path::PathBuf::new(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl Default for ConfigFile {
+    fn default() -> Self {
+        Self::default_file()
+    }
+}
+
+impl Default for CaptureFile {
+    fn default() -> Self {
+        Self {
+            monitor_id: default_monitor_id(),
+            fps: default_fps(),
+        }
+    }
+}
+
+impl Default for AudioFile {
+    fn default() -> Self {
+        Self {
+            pc_audio: default_pc_audio(),
+            microphone_enabled: default_microphone_enabled(),
+            microphone: default_microphone(),
+        }
+    }
+}
+
+/// Format a human-readable string for a [`VesperConfig`] (used in tests/logs).
+impl fmt::Display for VesperConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "monitor_id={}, fps={}, pc_audio={}, microphone_enabled={}, microphone={}",
+            self.recording.monitor_id,
+            self.recording.fps,
+            self.audio.pc_audio,
+            self.audio.microphone_enabled,
+            self.audio.microphone
+        )
+    }
+}
+
+// ── Serde default values ──────────────────────────────────────────────────
+
+fn default_version() -> i32 {
+    SUPPORTED_VERSION
+}
+
+fn default_monitor_id() -> u32 {
+    RecordingConfig::default().monitor_id
+}
+
+fn default_fps() -> u32 {
+    RecordingConfig::default().fps
+}
+
+fn default_pc_audio() -> bool {
+    true
+}
+
+fn default_microphone_enabled() -> bool {
+    false
+}
+
+fn default_microphone() -> String {
+    "default".to_string()
+}

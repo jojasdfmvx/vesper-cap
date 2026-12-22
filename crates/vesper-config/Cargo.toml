@@ -1,0 +1,18 @@
+[package]
+name = "vesper-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+vesper-core = { path = "../vesper-core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "1"
+
+[dev-dependencies]
+# Justification (extra dep): `tempfile` is used ONLY as a dev-dependency so
+# unit tests can create isolated temp directories and never touch the user's
+# real `~/.config`. It is the standard, well-vetted crate for this purpose.
+tempfile = "3"

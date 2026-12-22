@@ -1,0 +1,182 @@
+use crate::io::{load, save};
+use crate::mapping::{config_key_to_path, path_to_config_key};
+use crate::model::{VesperConfig, SUPPORTED_VERSION};
+use crate::xdg::config_base_dir;
+use std::fs;
+use tempfile::tempdir;
+
+#[test]
+fn test_round_trip() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    let mut config = VesperConfig::default();
+    config.recording.fps = 60;
+    config.audio.pc_audio = false;
+    config.audio.microphone = "blue_yeti".to_string();
+
+    save(&file_path, &config).unwrap();
+    let loaded = load(&file_path).unwrap().config;
+    assert_eq!(loaded, config);
+}
+
+#[test]
+fn test_missing_file_returns_defaults() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("nonexistent.toml");
+    let loaded = load(&file_path).unwrap().config;
+    assert_eq!(loaded, VesperConfig::default());
+}
+
+#[test]
+fn test_invalid_value_rejected() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    fs::write(&file_path, "capture.fps = 0").unwrap(); // Invalid, min is 1
+    let res = load(&file_path);
+    assert!(res.is_err());
+}
+
+#[test]
+fn test_atomic_save_preserves_on_failure() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    let initial_config = VesperConfig::default();
+    save(&file_path, &initial_config).unwrap();
+
+    // Try saving invalid config
+    let mut invalid = initial_config.clone();
+    invalid.recording.fps = 0;
+    let res = save(&file_path, &invalid);
+    assert!(res.is_err());
+
+    // File should still be the initial valid one
+    let loaded = load(&file_path).unwrap().config;
+    assert_eq!(loaded, initial_config);
+}
+
+#[test]
+fn test_corrupt_file_recovery() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    fs::write(&file_path, "!!!corrupt!!!").unwrap();
+
+    let loaded = load(&file_path).unwrap();
+    assert!(loaded.diagnostic.is_some());
+    assert_eq!(loaded.config, VesperConfig::default());
+
+    // Check backup exists
+    let entries = fs::read_dir(dir.path()).unwrap();
+    let backups: Vec<_> = entries
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".corrupt-")
+        })
+        .collect();
+    assert!(!backups.is_empty());
+}
+
+#[test]
+fn test_unsupported_version() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    fs::write(&file_path, format!("version = {}", SUPPORTED_VERSION + 1)).unwrap();
+
+    let res = load(&file_path);
+    assert!(matches!(
+        res,
+        Err(crate::error::ConfigError::UnsupportedVersion { .. })
+    ));
+}
+
+#[test]
+fn test_key_mapping_roundtrip() {
+    let keys = vec![
+        "monitor",
+        "fps",
+        "pc_audio",
+        "microphone_enabled",
+        "microphone",
+    ];
+    for key in keys {
+        let path = config_key_to_path(key).unwrap();
+        let mapped_key = path_to_config_key(path).unwrap();
+        assert_eq!(key, mapped_key);
+    }
+    assert!(config_key_to_path("unknown_control").is_none());
+    assert!(path_to_config_key("unknown.path").is_none());
+}
+
+#[test]
+fn test_config_get_and_set_values() {
+    let mut config = VesperConfig::default();
+
+    // Get initial values
+    assert_eq!(config.get_value("monitor"), Some("0".to_string()));
+    assert_eq!(config.get_value("fps"), Some("60".to_string()));
+    assert_eq!(config.get_value("pc_audio"), Some("true".to_string()));
+    assert_eq!(
+        config.get_value("microphone_enabled"),
+        Some("false".to_string())
+    );
+    assert_eq!(config.get_value("microphone"), Some("default".to_string()));
+    assert_eq!(config.get_value("nonexistent"), None);
+
+    // Set valid values
+    config.set_value("monitor", "2").unwrap();
+    assert_eq!(config.recording.monitor_id, 2);
+
+    config.set_value("fps", "144").unwrap();
+    assert_eq!(config.recording.fps, 144);
+
+    config.set_value("pc_audio", "false").unwrap();
+    assert!(!config.audio.pc_audio);
+
+    config.set_value("microphone_enabled", "true").unwrap();
+    assert!(config.audio.microphone_enabled);
+
+    config.set_value("microphone", "built_in_mic").unwrap();
+    assert_eq!(config.audio.microphone, "built_in_mic");
+
+    // Set invalid values
+    assert!(config.set_value("fps", "0").is_err());
+    assert!(config.set_value("fps", "not_a_number").is_err());
+    assert!(config.set_value("pc_audio", "not_a_bool").is_err());
+    assert!(config.set_value("microphone", "").is_err());
+    assert!(config.set_value("unknown", "value").is_err());
+}
+
+#[test]
+fn test_partial_toml_uses_defaults() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    // Only provide capture.fps, rest should take defaults
+    fs::write(&file_path, "version = 1\n[capture]\nfps = 30\n").unwrap();
+
+    let loaded = load(&file_path).unwrap().config;
+    assert_eq!(loaded.recording.fps, 30);
+    assert_eq!(loaded.recording.monitor_id, 0); // default
+    assert!(loaded.audio.pc_audio); // default
+}
+
+#[test]
+fn test_unknown_fields_in_toml_rejected() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+    fs::write(&file_path, "version = 1\n[capture]\nunknown_field = 42\n").unwrap();
+
+    // Unknown keys are schema-level corruption: rejected (never silently
+    // ignored) via the recovery path — defaults + a nonfatal diagnostic.
+    let loaded = load(&file_path).unwrap();
+    assert!(loaded.diagnostic.is_some());
+    assert_eq!(loaded.config, VesperConfig::default());
+}
+
+#[test]
+fn test_xdg_base_dir_resolution() {
+    // Just verify base dir function executes without panic and returns a path
+    let base = config_base_dir();
+    assert!(!base.as_os_str().is_empty());
+}
