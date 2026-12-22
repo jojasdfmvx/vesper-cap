@@ -1,0 +1,152 @@
+// Vesper Cap - app shell
+// Design tokens from docs/DESIGN.md
+component TabButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled-tab: true;
+    callback clicked;
+
+    height: 56px;
+    background: active ? #202024 : (enabled-tab ? #151518 : #151518);
+    border-width: active ? 2px : (enabled-tab ? 1px : 0px);
+    border-color: active ? #B32635 : #39393E;
+    border-radius: 8px;
+
+    TouchArea {
+        enabled: root.enabled-tab;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        color: root.active ? #D4D1CC : (root.enabled-tab ? #97969A : #68686D);
+        font-family: "Roboto";
+        font-size: 14px;
+        letter-spacing: 2px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Vesper Cap";
+    no-frame: true;
+    background: #0B0B0D;
+    preferred-width: 800px;
+    preferred-height: 600px;
+
+    callback quit();
+    callback tab-selected(int);
+    property <int> selected-tab: 0;
+
+    VerticalLayout {
+        // Header bar
+        Rectangle {
+            height: 40px;
+            background: #151518;
+            
+            WindowMoveArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            Text {
+                x: 16px;
+                text: "VESPER CAP";
+                color: #D4D1CC;
+                font-family: "Cinzel";
+                font-size: 18px;
+                letter-spacing: 4px;
+                vertical-alignment: center;
+            }
+
+            // Simulated status area
+            Text {
+                x: parent.width - 200px;
+                width: 100px;
+                text: "STATUS: idle";
+                color: #97969A;
+                font-family: "Roboto";
+                font-size: 12px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            // Close button
+            Rectangle {
+                x: parent.width - 40px;
+                width: 40px;
+                height: 40px;
+                background: transparent;
+                
+                Text {
+                    text: "✕";
+                    color: #D4D1CC;
+                    font-family: "Roboto";
+                    font-size: 16px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                
+                TouchArea {
+                    clicked => { quit(); }
+                }
+            }
+        }
+
+        // Divider ornament
+        Rectangle {
+            height: 2px;
+            background: #39393E;
+        }
+
+        // Tab bar
+        Rectangle {
+            height: 80px;
+            background: #0B0B0D;
+            
+            HorizontalLayout {
+                spacing: 16px;
+                padding: 16px;
+                alignment: start;
+
+                TabButton {
+                    label: "CAPTURE";
+                    active: root.selected-tab == 0;
+                    clicked => { root.selected-tab = 0; root.tab-selected(0); }
+                }
+                TabButton {
+                    label: "AUDIO";
+                    active: root.selected-tab == 1;
+                    clicked => { root.selected-tab = 1; root.tab-selected(1); }
+                }
+                TabButton {
+                    label: "ENCODER";
+                    enabled-tab: false;
+                }
+                TabButton {
+                    label: "REPLAY BUFFER";
+                    enabled-tab: false;
+                }
+                TabButton {
+                    label: "GALLERY";
+                    enabled-tab: false;
+                }
+            }
+        }
+
+        // Placeholder panel body
+        Rectangle {
+            background: #0B0B0D;
+
+            Text {
+                text: "Capture panel placeholder — schema panels land in #16";
+                color: #97969A;
+                font-family: "Roboto";
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
