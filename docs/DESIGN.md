@@ -118,3 +118,101 @@ SHA-256 (lowercase hex):
 | `Roboto-Regular.ttf` | `797e35f7f5d6020a5c6ea13b42ecd668bcfb3bbc4baa0e74773527e5b6cb3174` |
 | `Roboto-Bold.ttf` | `36f3709dea3e3ce3c6aedc058079e55980825f898f1e901d091c73c40de8bab1` |
 | `Apache-2.0.txt` | `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4` |
+
+## Skin manifest and asset dimensions
+
+Each skin directory contains a `skin.toml` manifest with the required root
+fields `name` (string), `author` (string), `license` (SPDX identifier), and
+`schema_version` (integer), plus `[colors]`, `[fonts]`, `[metrics]`, and
+`[assets]` tables. Asset paths are relative to the skin directory. Color values
+use the tokens above; `fonts.heading` names Cinzel and `fonts.body` names
+Roboto. The Vesper Gothic schema version is `1`.
+
+The Vesper Gothic manifest uses these asset slots:
+
+- `capture_icon`, `audio_icon`, `encoder_icon`, `replay_buffer_icon`, and
+  `gallery_icon`: hand-authored SVGs with a 24 × 24 `viewBox`, rendered at
+  24 × 24 by the skin.
+- `frame_9slice`: RGBA PNG sized 256 × 256 px, with 32 px left, top, right,
+  and bottom slice edges.
+- `corner_gem`: reusable RGBA PNG sized 32 × 32 px.
+- `preview_frame`: RGBA PNG sized 320 × 180 px, with 32 px slice edges on all
+  four sides.
+- `tab_active`, `tab_unselected`, and `tab_disabled`: RGBA PNGs sized
+  112 × 64 px. All five tab targets use the same dimensions.
+- `toggle_on` and `toggle_off`: RGBA PNGs sized 44 × 24 px.
+- `dropdown`: RGBA PNG sized 240 × 40 px.
+- `divider_ornament`: RGBA PNG sized 96 × 12 px.
+
+The 64 px tab-button height, 112 px tab-button width, 24 px icon render size,
+44 × 24 px toggle, 240 × 40 px dropdown, 96 × 12 px divider, 32 × 32 px gem,
+and 320 × 180 px preview are starting asset dimensions chosen where the
+reference does not specify exact pixels. Keep each state family dimensionally
+consistent. Frame artwork stays within the outer 32 px slice regions; frame
+interiors and unused PNG canvas remain transparent so the assets can be
+composited or nine-sliced without opaque padding.
+
+### Metric keys and composition
+
+All `[metrics]` values are integer pixels. The schema uses these keys:
+
+- `base_spacing_px` and `space_{1,2,3,4,6,8}_px` map to the spacing scale.
+- `title_font_size_px`, `section_font_size_px`, `body_font_size_px`, and
+  `supporting_font_size_px` map to the 24/16/14/12 px typography sizes.
+- `control_radius_px`, `row_radius_px`, and `preview_radius_px` are 4/8/12 px.
+  Frame corners remain square; the preview radius applies to the inset content,
+  not the frame artwork.
+- `separator_width_px` is 1 and `interactive_outline_width_px` is 2.
+- Paired `{prefix}_width_px` and `{prefix}_height_px` keys describe `icon_render`,
+  `tab_button`, `toggle`, `dropdown`, `divider_ornament`, `corner_gem`, `frame`,
+  and `preview_frame`, using the dimensions above.
+- `frame_slice_{left,top,right,bottom}_px` and
+  `preview_frame_slice_{left,top,right,bottom}_px` are all exactly 32.
+
+The five SVGs contain no embedded backgrounds or external resources. Capture
+and Audio use `text-primary`; the other three use `text-disabled` throughout,
+including the Replay Buffer play mark. Tab captions remain UI text rather than
+being baked into PNGs. The renderer must keep the three unavailable tabs
+non-interactive; their artwork alone does not enforce interaction behavior.
+
+The frame PNGs include all four corner gems. The separate gem is a swappable
+ornament, not another required overlay on those corners. The divider can be
+composed at the top/bottom center as a separate ornament: baking it into a
+stretchable frame edge would distort the diamond during nine-slicing. Runtime
+Slint composition/loading belongs to the app-shell milestone, not this asset
+milestone.
+
+### Artwork generation, verification, and replacement
+
+The five icons are hand-authored SVG line art. The ten PNGs are fresh geometric
+artwork generated programmatically with Pillow at 4× resolution, downsampled
+with premultiplied alpha, and cleaned to zero RGB where alpha is zero. They do
+not reuse the spike frame. Source geometry is retained in
+`scripts/generate-vesper-gothic.py`, which reads the manifest's palette and
+metrics. These are programmatic raster outputs, not SVG files or hand-painted
+art.
+
+All ten PNG visuals are **best-effort v0.1 placeholders for designer replacement
+in v0.2**: `frame-9slice.png`, `corner-gem.png`, `preview-frame.png`,
+`tab-active.png`, `tab-unselected.png`, `tab-disabled.png`, `toggle-on.png`,
+`toggle-off.png`, `dropdown.png`, and `divider-ornament.png`. Replacement art
+must preserve the slot, dimensions, alpha contract, and exact frame insets (or
+update the documented manifest contract deliberately). The SVG icons are the
+initial functional line-art set, not a claim of detailed gothic illustration.
+All newly authored skin artwork uses the repository's GPL-3.0-or-later license;
+font notices remain in `assets/fonts/`.
+
+From the repository root, with Python 3.11+ and Pillow 12.3.0 available:
+
+```sh
+python3 scripts/generate-vesper-gothic.py
+python3 scripts/verify-vesper-gothic.py
+python3 scripts/test-vesper-gothic.py
+```
+
+The verifier parses the TOML and every SVG with an XML parser, checks all slot
+references and exact dimensions, and decodes/verifies every PNG. It also checks
+transparent frame interiors, zero-RGB fully transparent pixels, corner gems,
+and byte-identical adjoining strips at every 32 px frame seam. Generation can
+write to a separate directory with `--output-dir`; verification accepts
+`--skin-dir` for isolated negative fixtures and `--json` for a file inventory.
