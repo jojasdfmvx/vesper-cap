@@ -7,6 +7,8 @@ pub struct RecordingConfig {
     pub monitor_id: u32,
     /// Target frames per second.
     pub fps: u32,
+    /// Whether the preview pane is shown for capture.
+    pub preview_enabled: bool,
 }
 
 impl Default for RecordingConfig {
@@ -14,6 +16,7 @@ impl Default for RecordingConfig {
         Self {
             monitor_id: 0,
             fps: 60,
+            preview_enabled: true,
         }
     }
 }

@@ -17,6 +17,7 @@ pub mod error;
 pub mod event;
 pub mod mock;
 pub mod panel;
+pub mod panel_impl;
 pub mod state;
 
 // Re-exports for convenience
@@ -27,6 +28,7 @@ pub use error::VesperError;
 pub use event::{Command, EngineEvent};
 pub use mock::{BackendChannels, BackendRunner, MockBackend, PreviewFrame, RecorderBackend};
 pub use panel::FeaturePanel;
+pub use panel_impl::{AudioPanel, CapturePanel};
 pub use state::{AppState, SessionMode};
 
 #[cfg(test)]

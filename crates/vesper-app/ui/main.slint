@@ -1,6 +1,22 @@
 // Vesper Cap - app shell with runtime skinning
 // Design tokens from docs/DESIGN.md and skin.toml
 
+// A single dropdown option in a PanelControl.
+export struct DropdownOptionSlint {
+    label: string,
+    value: string,
+}
+
+// A single schema-driven control rendered in the panel body.
+export struct PanelControl {
+    kind: string,         // "toggle", "dropdown", "spinner", "label", "button"
+    config-key: string,   // stable config key (e.g. "fps", "monitor")
+    label: string,        // human-readable label
+    default-value: string,
+    value: string,        // current value (set from config on load)
+    options: [DropdownOptionSlint],  // populated for dropdowns
+}
+
 component TabButton inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
@@ -64,6 +80,7 @@ export component AppWindow inherits Window {
 
     // Skin metrics
     in property <length> space-2-px: 8px;
+    in property <length> space-3-px: 12px;
     in property <length> space-4-px: 16px;
     in property <length> row-radius-px: 8px;
     in property <length> separator-width-px: 1px;
@@ -74,13 +91,26 @@ export component AppWindow inherits Window {
     in property <length> frame-inset-right: 32px;
     in property <length> frame-inset-bottom: 32px;
 
+    // Preview pane metrics (per-side 9-slice insets for preview-frame)
+    in property <length> preview-inset-left: 5px;
+    in property <length> preview-inset-top: 5px;
+    in property <length> preview-inset-right: 5px;
+    in property <length> preview-inset-bottom: 7px;
+    in property <length> preview-radius-px: 12px;
+
     // Skin images
     in property <image> frame-image;
-    in property <image> preview-frame-image;
     in property <image> divider-ornament-image;
+    in property <image> preview-frame-image;
+
+    // Panel state (set from Rust via generated setters)
+    in property <string> panel-title: "";
+    in property <bool> show_preview: false;
+    in property <[PanelControl]> panel-controls: [];
 
     callback quit();
     callback tab-selected(int);
+    callback control-changed(string, string);
     property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
@@ -276,17 +306,277 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // Placeholder panel body
+            // Dynamic panel body + preview pane (schema-driven, no hardcoded screens)
             Rectangle {
                 background: canvas-color;
 
-                Text {
-                    text: "Capture panel placeholder — schema panels land in #16";
-                    color: text-secondary-color;
-                    font-family: "Roboto";
-                    font-size: 14px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    spacing: root.space-4-px;
+                    padding: root.space-4-px;
+
+                    // Controls column
+                    VerticalLayout {
+                        width: 300px;
+                        alignment: start;
+
+                        // Panel title
+                        Text {
+                            text: root.panel-title;
+                            color: root.text-primary-color;
+                            font-family: "Cinzel";
+                            font-size: 16px;
+                            letter-spacing: 3px;
+                        }
+
+                        // 12px spacer below heading (space_3_px)
+                        Rectangle { height: root.space-3-px; }
+
+                        VerticalLayout {
+                            spacing: root.space-2-px;
+                            for control in root.panel-controls:
+                                Rectangle {
+                                    height: 36px;
+                                    background: root.surface-color;
+                                    border-radius: root.row-radius-px;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle-color;
+
+                                    // Toggle
+                                    HorizontalLayout {
+                                        visible: control.kind == "toggle";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 1px; }
+                                        Rectangle {
+                                            width: 40px; height: 20px;
+                                            border-radius: 10px;
+                                            background: control.value == "true" ? root.accent-crimson-color : root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            // toggle knob
+                                            Rectangle {
+                                                width: 14px; height: 14px;
+                                                border-radius: 7px;
+                                                background: #FFFFFF;
+                                                x: control.value == "true" ? 22px : 4px;
+                                                y: 3px;
+                                                animate x { duration: 100ms; easing: ease; }
+                                            }
+                                            toggle-touch := TouchArea {
+                                                clicked => {
+                                                    let new_val = control.value == "true" ? "false" : "true";
+                                                    root.control-changed(control.config-key, new_val);
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Spinner
+                                    HorizontalLayout {
+                                        visible: control.kind == "spinner";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 1px; }
+                                        Text {
+                                            text: control.value;
+                                            color: root.accent-crimson-strong-color;
+                                            font-family: "Roboto";
+                                            font-size: 15px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 40px;
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            minus-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "decrement"); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            plus-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "increment"); }
+                                            }
+                                        }
+                                    }
+
+                                    // Dropdown
+                                    HorizontalLayout {
+                                        visible: control.kind == "dropdown";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 1px; }
+                                        Text {
+                                            text: control.value;
+                                            color: root.accent-crimson-strong-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 100px;
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            prev-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "prev"); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            next-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "next"); }
+                                            }
+                                        }
+                                    }
+
+                                    // Label
+                                    HorizontalLayout {
+                                        visible: control.kind == "label";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-secondary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: control.value;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    // Button
+                                    HorizontalLayout {
+                                        visible: control.kind == "button";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: 80px; height: 24px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 6px;
+                                            Text {
+                                                text: control.value;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: root.text-primary-color;
+                                                font-size: 12px;
+                                            }
+                                            btn-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "clicked"); }
+                                            }
+                                        }
+                                    }
+                                }
+                        }
+
+                        // Flex spacer at the end to push remaining space to bottom
+                        Rectangle { height: 0; vertical-stretch: 1; }
+                    }
+
+                    // Preview pane (optional, driven by show_preview)
+                    Rectangle {
+                        width: parent.width - 300px - 2 * root.space-4-px;
+                        background: #000000;
+                        border-radius: root.preview-radius-px;
+                        clip: true;
+                        visible: show_preview;
+
+                        // Mock placeholder (live preview belongs to #17)
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: "NO SIGNAL";
+                                color: root.text-disabled-color;
+                                font-family: "Roboto";
+                                font-size: 14px;
+                                letter-spacing: 4px;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "mock backend - live preview in #17";
+                                color: root.text-disabled-color;
+                                font-family: "Roboto";
+                                font-size: 10px;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        // 9-slice preview frame ON TOP of inner content
+                        // (PR #25 lesson: visible border near outer edge, not at 32px)
+                        // Span full pane; nine-slice edges already applied to image in Rust
+                        Image {
+                            source: root.preview-frame-image;
+                            width: 100%;
+                            height: 100%;
+                        }
+                    }
                 }
             }
         }

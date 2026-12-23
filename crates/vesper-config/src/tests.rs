@@ -175,6 +175,38 @@ fn test_unknown_fields_in_toml_rejected() {
 }
 
 #[test]
+fn test_preview_enabled_roundtrip() {
+    let dir = tempdir().unwrap();
+    let file_path = dir.path().join("config.toml");
+
+    // Default: preview_enabled is true
+    let config = VesperConfig::default();
+    assert!(config.recording.preview_enabled);
+    assert_eq!(
+        config.get_value("preview_enabled"),
+        Some("true".to_string())
+    );
+
+    // Set to false and save
+    let mut config = VesperConfig::default();
+    config.set_value("preview_enabled", "false").unwrap();
+    assert!(!config.recording.preview_enabled);
+    save(&file_path, &config).unwrap();
+
+    // Load and verify
+    let loaded = load(&file_path).unwrap().config;
+    assert!(!loaded.recording.preview_enabled);
+    assert_eq!(
+        loaded.get_value("preview_enabled"),
+        Some("false".to_string())
+    );
+
+    // Invalid values rejected
+    let mut config = VesperConfig::default();
+    assert!(config.set_value("preview_enabled", "not_a_bool").is_err());
+}
+
+#[test]
 fn test_xdg_base_dir_resolution() {
     // Just verify base dir function executes without panic and returns a path
     let base = config_base_dir();

@@ -11,6 +11,7 @@
 //! |----------------------|----------------------------|
 //! | `monitor`            | `capture.monitor_id`       |
 //! | `fps`                | `capture.fps`              |
+//! | `preview_enabled`    | `capture.preview_enabled`  |
 //! | `pc_audio`           | `audio.pc_audio`           |
 //! | `microphone_enabled` | `audio.microphone_enabled` |
 //! | `microphone`         | `audio.microphone`         |
@@ -26,6 +27,7 @@ pub fn config_key_to_path(key: &str) -> Option<&'static str> {
     match key {
         "monitor" => Some("capture.monitor_id"),
         "fps" => Some("capture.fps"),
+        "preview_enabled" => Some("capture.preview_enabled"),
         "pc_audio" => Some("audio.pc_audio"),
         "microphone_enabled" => Some("audio.microphone_enabled"),
         "microphone" => Some("audio.microphone"),
@@ -40,6 +42,7 @@ pub fn path_to_config_key(path: &str) -> Option<&'static str> {
     match path {
         "capture.monitor_id" => Some("monitor"),
         "capture.fps" => Some("fps"),
+        "capture.preview_enabled" => Some("preview_enabled"),
         "audio.pc_audio" => Some("pc_audio"),
         "audio.microphone_enabled" => Some("microphone_enabled"),
         "audio.microphone" => Some("microphone"),
@@ -57,6 +60,7 @@ impl VesperConfig {
         match key {
             "monitor" => Some(self.recording.monitor_id.to_string()),
             "fps" => Some(self.recording.fps.to_string()),
+            "preview_enabled" => Some(self.recording.preview_enabled.to_string()),
             "pc_audio" => Some(self.audio.pc_audio.to_string()),
             "microphone_enabled" => Some(self.audio.microphone_enabled.to_string()),
             "microphone" => Some(self.audio.microphone.clone()),
@@ -84,6 +88,10 @@ impl VesperConfig {
                     });
                 }
                 self.recording.fps = fps;
+            }
+            "preview_enabled" => {
+                let flag = parse_bool(key, value)?;
+                self.recording.preview_enabled = flag;
             }
             "pc_audio" | "microphone_enabled" => {
                 let flag = parse_bool(key, value)?;

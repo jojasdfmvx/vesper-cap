@@ -115,6 +115,9 @@ pub struct CaptureFile {
     /// Target frames per second.
     #[serde(default = "default_fps")]
     pub fps: u32,
+    /// Whether the capture preview pane is shown.
+    #[serde(default = "default_preview_enabled")]
+    pub preview_enabled: bool,
 }
 
 /// Audio settings as stored in the TOML file.
@@ -142,6 +145,7 @@ impl ConfigFile {
             capture: CaptureFile {
                 monitor_id: default_monitor_id(),
                 fps: default_fps(),
+                preview_enabled: default_preview_enabled(),
             },
             audio: AudioFile {
                 pc_audio: default_pc_audio(),
@@ -160,6 +164,7 @@ impl ConfigFile {
             capture: CaptureFile {
                 monitor_id: config.recording.monitor_id,
                 fps: config.recording.fps,
+                preview_enabled: config.recording.preview_enabled,
             },
             audio: AudioFile {
                 pc_audio: config.audio.pc_audio,
@@ -181,6 +186,7 @@ impl ConfigFile {
             recording: RecordingConfig {
                 monitor_id: self.capture.monitor_id,
                 fps: self.capture.fps,
+                preview_enabled: self.capture.preview_enabled,
             },
             audio: AudioConfig {
                 pc_audio: self.audio.pc_audio,
@@ -213,6 +219,7 @@ impl Default for CaptureFile {
         Self {
             monitor_id: default_monitor_id(),
             fps: default_fps(),
+            preview_enabled: default_preview_enabled(),
         }
     }
 }
@@ -232,9 +239,10 @@ impl fmt::Display for VesperConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "monitor_id={}, fps={}, pc_audio={}, microphone_enabled={}, microphone={}",
+            "monitor_id={}, fps={}, preview_enabled={}, pc_audio={}, microphone_enabled={}, microphone={}",
             self.recording.monitor_id,
             self.recording.fps,
+            self.recording.preview_enabled,
             self.audio.pc_audio,
             self.audio.microphone_enabled,
             self.audio.microphone
@@ -254,6 +262,10 @@ fn default_monitor_id() -> u32 {
 
 fn default_fps() -> u32 {
     RecordingConfig::default().fps
+}
+
+fn default_preview_enabled() -> bool {
+    true
 }
 
 fn default_pc_audio() -> bool {
