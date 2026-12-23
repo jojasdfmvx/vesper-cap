@@ -550,6 +550,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::mem::drop(command_tx_stop.send(Command::Stop));
     });
 
+    let command_tx_replay = command_tx.clone();
+    ui.on_replay_save(move || {
+        std::mem::drop(command_tx_replay.send(Command::ReplaySave));
+    });
     ui.on_quit(move || {
         if let Some(ui) = ui_handle.upgrade() {
             if let Err(e) = ui.hide() {

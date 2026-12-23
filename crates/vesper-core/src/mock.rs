@@ -320,6 +320,17 @@ async fn handle_command(
                 )
             }
         }
+        Command::ReplaySave => {
+            // Mock replay save: emit ReplaySaved event with a dummy path
+            let dummy_path = format!(
+                "/tmp/vesper_mock_replay_{}.json",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            );
+            (current, Some(EngineEvent::ReplaySaved { path: dummy_path }))
+        }
     };
 
     let _ = state_tx.send(new_state);

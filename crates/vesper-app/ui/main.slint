@@ -106,6 +106,7 @@ export component AppWindow inherits Window {
     // Panel state (set from Rust via generated setters)
     in property <string> panel-title: "";
     in property <bool> show_preview: false;
+    in property <image> preview_image;
     in property <[PanelControl]> panel-controls: [];
     in property <bool> recording: false;
     in property <string> recording-time: "00:00";
@@ -115,6 +116,7 @@ export component AppWindow inherits Window {
     callback control-changed(string, string);
     callback start-recording();
     callback stop-recording();
+    callback replay-save();
     property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
@@ -207,6 +209,30 @@ export component AppWindow inherits Window {
                                 root.start-recording();
                             }
                         }
+
+                // Replay Save button
+                Rectangle {
+                    x: parent.width - 210px;
+                    width: 80px;
+                    height: 24px;
+                    border-radius: 4px;
+                    background: root.surface-raised-color;
+                    border-width: 1px;
+                    border-color: root.border-subtle-color;
+                    y: 8px;
+                    Text {
+                        text: "SAVE";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: #FFFFFF;
+                        font-size: 12px;
+                    }
+                    replay-touch := TouchArea {
+                        clicked => {
+                            root.replay-save();
+                        }
+                    }
+                }
                     }
                 }
 
@@ -617,6 +643,13 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: "mock backend - live preview in #17";
+                        // Mock preview image (visible when show_preview is true)
+                        Image {
+                            source: root.preview_image;
+                            width: 100%;
+                            height: 100%;
+                            visible: show_preview;
+                        }
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
                                 font-size: 10px;
