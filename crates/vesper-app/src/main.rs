@@ -8,9 +8,11 @@ use slint::{Model, ModelRc, VecModel};
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
 use vesper_core::{
     AudioPanel, CapturePanel, Command, DropdownSource, EngineEvent, FeaturePanel, MockBackend,
+    RecorderBackend,
 };
 
 /// A fully resolved, renderable panel specification.
@@ -132,10 +134,64 @@ fn set_control_value(model: &VecModel<PanelControl>, key: &str, value: &str) {
     }
 }
 
+/// Communication handles the UI side keeps after the backend tasks are
+/// spawned.
+struct BackendHandles {
+    /// Send commands to the backend runner.
+    command_tx: tokio::sync::mpsc::Sender<Command>,
+    /// Watch the latest application state.
+    state_rx: tokio::sync::watch::Receiver<vesper_core::state::AppState>,
+    /// Receive one-shot engine events.
+    event_rx: tokio::sync::mpsc::Receiver<EngineEvent>,
+    /// Receive in-memory preview frames (~15 FPS).
+    preview_rx: tokio::sync::mpsc::Receiver<vesper_core::PreviewFrame>,
+}
+
+/// Start the mock backend and spawn its tokio tasks.
+///
+/// This creates the command/state/event/preview channels, spawns the
+/// [`vesper_core::BackendRunner`] command-processing task, and returns the
+/// UI-side handles. Preview frames are produced by a plain OS thread inside
+/// [`RecorderBackend::start`], so they survive without tokio features.
+///
+/// Must be called while a tokio runtime context is entered
+/// (`Runtime::enter`); `tokio::spawn` panics otherwise.
+fn spawn_backend_tasks(backend: MockBackend) -> BackendHandles {
+    let channels = backend.start();
+    // Detached intentionally: the runner exits on its own when every
+    // command sender is dropped (it then emits EngineExited).
+    tokio::spawn(channels.runner.run());
+    BackendHandles {
+        command_tx: channels.command_tx,
+        state_rx: channels.state_rx,
+        event_rx: channels.event_rx,
+        preview_rx: channels.preview_rx,
+    }
+}
+
+/// Format elapsed seconds as `HH:MM:SS` with leading zeros (idle: `00:00:00`).
+fn format_elapsed_hms(secs: u64) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
+
+    // Own a multi-thread tokio runtime for the backend/preview/state tasks.
+    // Slint's `ui.run()` drives its own event loop, so we only ENTER the
+    // runtime context here (never `block_on` around it) and keep `rt` alive
+    // until after `ui.run()` returns.
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let _guard = rt.enter();
 
     // Load skin (custom via VESPER_SKIN_DIR or embedded default)
     let resolved_skin = load_skin()?;
@@ -191,36 +247,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Build panel registry — sorted by order, resolved against MockBackend
     let mock = MockBackend::new();
     let panels: Vec<Box<dyn FeaturePanel>> = vec![Box::new(CapturePanel), Box::new(AudioPanel)];
-
-    // Create communication channels for MockBackend
-    let (command_tx, _command_rx) = tokio::sync::mpsc::channel::<Command>(32);
-    let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<EngineEvent>(32);
-    let (preview_tx, preview_rx) = tokio::sync::mpsc::channel::<vesper_core::PreviewFrame>(4);
-    let (_state_tx, state_rx) =
-        tokio::sync::watch::channel(vesper_core::state::AppState::default());
-
-    // Spawn preview frame generator thread (~15 FPS)
-    let _preview_task = tokio::spawn(async move {
-        const PREVIEW_FPS: u64 = 15;
-        const PREVIEW_WIDTH: u32 = 160;
-        const PREVIEW_HEIGHT: u32 = 90;
-        let mut frame_index: u64 = 0;
-        let mut interval =
-            tokio::time::interval(std::time::Duration::from_millis(1000 / PREVIEW_FPS));
-        loop {
-            interval.tick().await;
-            let frame = vesper_core::PreviewFrame {
-                width: PREVIEW_WIDTH,
-                height: PREVIEW_HEIGHT,
-                frame_index,
-                data: vec![(frame_index % 256) as u8; (PREVIEW_WIDTH * PREVIEW_HEIGHT) as usize],
-            };
-            frame_index += 1;
-            if preview_tx.send(frame).await.is_err() {
-                break;
-            }
-        }
-    });
     let panel_specs: Vec<PanelSpec> = {
         let mut sorted: Vec<_> = panels.iter().collect();
         sorted.sort_by_key(|p| p.order());
@@ -229,6 +255,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map(|p| PanelSpec::build(p.as_ref(), &mock))
             .collect()
     };
+
+    // Wire the mock backend: channels + runner/preview tasks (needs the
+    // entered runtime context created above).
+    let BackendHandles {
+        command_tx,
+        state_rx,
+        event_rx,
+        preview_rx,
+    } = spawn_backend_tasks(mock);
 
     let panels_arc = Rc::new(panel_specs);
     let config_arc = Arc::new(Mutex::new(config));
@@ -472,46 +507,45 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
     }
 
-    // State watcher task - polls state_rx for mode changes
+    // State watcher task — polls state_rx for mode changes and ticks the
+    // timer every 500ms while recording so it updates live. Always formats
+    // as HH:MM:SS with leading zeros (idle: 00:00:00).
     let mut state_rx_clone = state_rx.clone();
     let ui_handle_state = ui_handle.clone();
     tokio::spawn(async move {
         let mut last_recording = false;
-        let mut recording_start_time: Option<std::time::Instant> = None;
+        let mut recording_start: Option<Instant> = None;
+        let mut ticker = tokio::time::interval(Duration::from_millis(500));
         loop {
-            match state_rx_clone.changed().await {
-                Ok(_) => {}
-                Err(_) => break,
+            tokio::select! {
+                _ = ticker.tick() => {}
+                changed = state_rx_clone.changed() => {
+                    if changed.is_err() {
+                        break; // state sender dropped
+                    }
+                }
             }
-            let state = state_rx_clone.borrow().clone();
-            let is_recording = matches!(state.mode, vesper_core::state::SessionMode::Recording);
+            let is_recording = matches!(
+                state_rx_clone.borrow().mode,
+                vesper_core::state::SessionMode::Recording
+            );
             if is_recording && !last_recording {
-                recording_start_time = Some(std::time::Instant::now());
-            } else if !is_recording && last_recording {
-                recording_start_time = None;
+                recording_start = Some(Instant::now());
+            }
+            if !is_recording && last_recording {
+                recording_start = None;
             }
             last_recording = is_recording;
-            if let Some(ui) = ui_handle_state.upgrade() {
-                ui.set_recording(is_recording);
-                if is_recording {
-                    if let Some(start) = recording_start_time {
-                        let secs = start.elapsed().as_secs();
-                        let hh = secs / 3600;
-                        let mm = (secs % 3600) / 60;
-                        let ss = secs % 60;
-                        let time_str = if hh > 0 {
-                            format!("{:02}:{:02}:{:02}", hh, mm, ss)
-                        } else {
-                            format!("{:02}:{:02}", mm, ss)
-                        };
-                        ui.set_recording_time(time_str.into());
-                    }
-                } else {
-                    ui.set_recording_time("00:00".into());
-                }
-            } else {
+            let Some(ui) = ui_handle_state.upgrade() else {
                 break;
-            }
+            };
+            ui.set_recording(is_recording);
+            let elapsed = if is_recording {
+                recording_start.map(|s| s.elapsed().as_secs()).unwrap_or(0)
+            } else {
+                0
+            };
+            ui.set_recording_time(format_elapsed_hms(elapsed).into());
         }
     });
 
@@ -539,31 +573,140 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    // Start/Stop recording callbacks
+    // Start/Stop recording callbacks — use try_send (non-blocking, safe
+    // from sync Slint callbacks while the runtime is entered).
     let command_tx_start = command_tx.clone();
     let command_tx_stop = command_tx.clone();
     ui.on_start_recording(move || {
-        std::mem::drop(command_tx_start.send(Command::Start));
+        if let Err(e) = command_tx_start.try_send(Command::Start) {
+            tracing::warn!("failed to queue Start command: {e}");
+        }
     });
 
     ui.on_stop_recording(move || {
-        std::mem::drop(command_tx_stop.send(Command::Stop));
+        if let Err(e) = command_tx_stop.try_send(Command::Stop) {
+            tracing::warn!("failed to queue Stop command: {e}");
+        }
     });
 
     let command_tx_replay = command_tx.clone();
     ui.on_replay_save(move || {
-        std::mem::drop(command_tx_replay.send(Command::ReplaySave));
+        if let Err(e) = command_tx_replay.try_send(Command::ReplaySave) {
+            tracing::warn!("failed to queue ReplaySave command: {e}");
+        }
     });
     ui.on_quit(move || {
+        // Hiding the last window makes `ui.run()` return; the tokio
+        // tasks then shut down via channel closure (see after `ui.run()`).
         if let Some(ui) = ui_handle.upgrade() {
             if let Err(e) = ui.hide() {
                 tracing::warn!("failed to hide window: {}", e);
             }
         }
-        drop(command_tx.clone());
-        std::process::exit(0);
     });
 
     ui.run()?;
+    // Drop the UI (and its command senders) and remaining backend handles so
+    // the runner sees a closed command channel and its loop exits.
+    drop(ui);
+    drop(command_tx);
+    drop(state_rx);
+    drop(_guard);
+    rt.shutdown_timeout(Duration::from_secs(1));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plain `#[test]` (NOT `#[tokio::test]`) that exercises the same
+    /// runtime/channel setup helper `main()` uses. Fails if runtime
+    /// creation is ever removed or `spawn_backend_tasks` stops working.
+    #[test]
+    fn backend_runtime_setup_and_lifecycle() {
+        // Same construction as `main()`.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime should build");
+        let _guard = rt.enter();
+
+        // Same helper `main()` uses to wire the backend.
+        let mut backend = spawn_backend_tasks(MockBackend::new());
+
+        rt.block_on(async move {
+            // The runner publishes Idle on startup.
+            wait_for_mode(&backend.state_rx, vesper_core::state::SessionMode::Idle)
+                .await
+                .expect("backend should reach Idle");
+
+            // Send Start and observe Recording.
+            backend
+                .command_tx
+                .send(Command::Start)
+                .await
+                .expect("Start command should be accepted");
+            wait_for_mode(
+                &backend.state_rx,
+                vesper_core::state::SessionMode::Recording,
+            )
+            .await
+            .expect("backend should reach Recording");
+
+            // Send Stop and observe Idle again.
+            backend
+                .command_tx
+                .send(Command::Stop)
+                .await
+                .expect("Stop command should be accepted");
+            wait_for_mode(&backend.state_rx, vesper_core::state::SessionMode::Idle)
+                .await
+                .expect("backend should return to Idle");
+
+            // A preview frame should arrive from the OS-thread generator.
+            let mut frame = None;
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while frame.is_none() {
+                if Instant::now() >= deadline {
+                    panic!("timed out waiting for preview frame");
+                }
+                if let Ok(f) = backend.preview_rx.try_recv() {
+                    frame = Some(f);
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let frame = frame.expect("preview frame should arrive");
+            assert_eq!(frame.width, 160);
+            assert_eq!(frame.height, 90);
+        });
+
+        // Shutdown like `main()`.
+        drop(_guard);
+        rt.shutdown_timeout(Duration::from_secs(1));
+    }
+
+    #[test]
+    fn format_elapsed_hms_always_hhmmss() {
+        assert_eq!(format_elapsed_hms(0), "00:00:00");
+        assert_eq!(format_elapsed_hms(5), "00:00:05");
+        assert_eq!(format_elapsed_hms(65), "00:01:05");
+        assert_eq!(format_elapsed_hms(3723), "01:02:03");
+    }
+
+    async fn wait_for_mode(
+        rx: &tokio::sync::watch::Receiver<vesper_core::state::AppState>,
+        expected: vesper_core::state::SessionMode,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if rx.borrow().mode == expected {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("mode never reached {:?}", expected).into());
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
 }
