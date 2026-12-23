@@ -317,6 +317,7 @@ export component AppWindow inherits Window {
                     // Controls column
                     VerticalLayout {
                         width: 300px;
+                        alignment: start;
 
                         // Panel title
                         Text {
@@ -330,209 +331,210 @@ export component AppWindow inherits Window {
                         // 12px spacer below heading (space_3_px)
                         Rectangle { height: root.space-3-px; }
 
-                        for control in root.panel-controls:
-                            Rectangle {
-                                height: 36px;
-                                background: root.surface-color;
-                                border-radius: root.row-radius-px;
-                                border-width: 1px;
-                                border-color: root.border-subtle-color;
+                        VerticalLayout {
+                            spacing: root.space-2-px;
+                            for control in root.panel-controls:
+                                Rectangle {
+                                    height: 36px;
+                                    background: root.surface-color;
+                                    border-radius: root.row-radius-px;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle-color;
 
-                                // Toggle
-                                HorizontalLayout {
-                                    visible: control.kind == "toggle";
-                                    padding-left: root.space-2-px;
-                                    padding-right: root.space-2-px;
+                                    // Toggle
+                                    HorizontalLayout {
+                                        visible: control.kind == "toggle";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
 
-                                    Text {
-                                        text: control.label;
-                                        color: root.text-primary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle { width: 1px; }
-                                    Rectangle {
-                                        width: 40px; height: 20px;
-                                        border-radius: 10px;
-                                        background: control.value == "true" ? root.accent-crimson-color : root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 8px;
-                                        // toggle knob
-                                        Rectangle {
-                                            width: 14px; height: 14px;
-                                            border-radius: 7px;
-                                            background: #FFFFFF;
-                                            x: control.value == "true" ? 22px : 4px;
-                                            y: 3px;
-                                            animate x { duration: 100ms; easing: ease; }
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
                                         }
-                                        toggle-touch := TouchArea {
-                                            clicked => {
-                                                let new_val = control.value == "true" ? "false" : "true";
-                                                root.control-changed(control.config-key, new_val);
+                                        Rectangle { width: 1px; }
+                                        Rectangle {
+                                            width: 40px; height: 20px;
+                                            border-radius: 10px;
+                                            background: control.value == "true" ? root.accent-crimson-color : root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            // toggle knob
+                                            Rectangle {
+                                                width: 14px; height: 14px;
+                                                border-radius: 7px;
+                                                background: #FFFFFF;
+                                                x: control.value == "true" ? 22px : 4px;
+                                                y: 3px;
+                                                animate x { duration: 100ms; easing: ease; }
+                                            }
+                                            toggle-touch := TouchArea {
+                                                clicked => {
+                                                    let new_val = control.value == "true" ? "false" : "true";
+                                                    root.control-changed(control.config-key, new_val);
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Spinner
+                                    HorizontalLayout {
+                                        visible: control.kind == "spinner";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 1px; }
+                                        Text {
+                                            text: control.value;
+                                            color: root.accent-crimson-strong-color;
+                                            font-family: "Roboto";
+                                            font-size: 15px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 40px;
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            minus-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "decrement"); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            plus-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "increment"); }
+                                            }
+                                        }
+                                    }
+
+                                    // Dropdown
+                                    HorizontalLayout {
+                                        visible: control.kind == "dropdown";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 1px; }
+                                        Text {
+                                            text: control.value;
+                                            color: root.accent-crimson-strong-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 100px;
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            prev-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "prev"); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: 20px; height: 20px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 8px;
+                                            Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                            next-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "next"); }
+                                            }
+                                        }
+                                    }
+
+                                    // Label
+                                    HorizontalLayout {
+                                        visible: control.kind == "label";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-secondary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: control.value;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    // Button
+                                    HorizontalLayout {
+                                        visible: control.kind == "button";
+                                        padding-left: root.space-2-px;
+                                        padding-right: root.space-2-px;
+
+                                        Text {
+                                            text: control.label;
+                                            color: root.text-primary-color;
+                                            font-family: "Roboto";
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: 80px; height: 24px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            y: 6px;
+                                            Text {
+                                                text: control.value;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: root.text-primary-color;
+                                                font-size: 12px;
+                                            }
+                                            btn-touch := TouchArea {
+                                                clicked => { root.control-changed(control.config-key, "clicked"); }
                                             }
                                         }
                                     }
                                 }
-
-                                // Spinner
-                                HorizontalLayout {
-                                    visible: control.kind == "spinner";
-                                    padding-left: root.space-2-px;
-                                    padding-right: root.space-2-px;
-
-                                    Text {
-                                        text: control.label;
-                                        color: root.text-primary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle { width: 1px; }
-                                    Text {
-                                        text: control.value;
-                                        color: root.accent-crimson-strong-color;
-                                        font-family: "Roboto";
-                                        font-size: 15px;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        width: 40px;
-                                    }
-                                    Rectangle {
-                                        width: 20px; height: 20px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 8px;
-                                        Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        minus-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "decrement"); }
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: 20px; height: 20px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 8px;
-                                        Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        plus-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "increment"); }
-                                        }
-                                    }
-                                }
-
-                                // Dropdown
-                                HorizontalLayout {
-                                    visible: control.kind == "dropdown";
-                                    padding-left: root.space-2-px;
-                                    padding-right: root.space-2-px;
-
-                                    Text {
-                                        text: control.label;
-                                        color: root.text-primary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle { width: 1px; }
-                                    Text {
-                                        text: control.value;
-                                        color: root.accent-crimson-strong-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        width: 100px;
-                                    }
-                                    Rectangle {
-                                        width: 20px; height: 20px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 8px;
-                                        Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        prev-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "prev"); }
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: 20px; height: 20px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 8px;
-                                        Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        next-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "next"); }
-                                        }
-                                    }
-                                }
-
-                                // Label
-                                HorizontalLayout {
-                                    visible: control.kind == "label";
-                                    padding-left: root.space-2-px;
-                                    padding-right: root.space-2-px;
-
-                                    Text {
-                                        text: control.label;
-                                        color: root.text-secondary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        vertical-alignment: center;
-                                    }
-                                    Text {
-                                        text: control.value;
-                                        color: root.text-primary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                // Button
-                                HorizontalLayout {
-                                    visible: control.kind == "button";
-                                    padding-left: root.space-2-px;
-                                    padding-right: root.space-2-px;
-
-                                    Text {
-                                        text: control.label;
-                                        color: root.text-primary-color;
-                                        font-family: "Roboto";
-                                        font-size: 13px;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle {
-                                        width: 80px; height: 24px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        y: 6px;
-                                        Text {
-                                            text: control.value;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                            color: root.text-primary-color;
-                                            font-size: 12px;
-                                        }
-                                        btn-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "clicked"); }
-                                        }
-                                    }
-                                }
-                            }
-                            // 8px spacer between controls (space_2_px)
-                            Rectangle { height: root.space-2-px; }
+                        }
 
                         // Flex spacer at the end to push remaining space to bottom
                         Rectangle { height: 0; vertical-stretch: 1; }
@@ -568,13 +570,11 @@ export component AppWindow inherits Window {
 
                         // 9-slice preview frame ON TOP of inner content
                         // (PR #25 lesson: visible border near outer edge, not at 32px)
-                        // Inset the 9-slice so its border aligns with the dark bg inner edge
+                        // Span full pane; nine-slice edges already applied to image in Rust
                         Image {
                             source: root.preview-frame-image;
-                            x: root.preview-inset-left;
-                            y: root.preview-inset-top;
-                            width: parent.width - root.preview-inset-left - root.preview-inset-right;
-                            height: parent.height - root.preview-inset-top - root.preview-inset-bottom;
+                            width: 100%;
+                            height: 100%;
                         }
                     }
                 }

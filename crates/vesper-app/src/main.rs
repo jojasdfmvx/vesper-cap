@@ -84,9 +84,12 @@ fn prettify_key(key: &str) -> String {
     let parts: Vec<&str> = key.split('.').collect();
     let last = parts.last().copied().unwrap_or(key);
 
-    // Special handling for "fps" to capitalize as "FPS"
+    // Special handling for "fps" and "pc_audio"
     if last == "fps" {
         return "FPS".to_string();
+    }
+    if last == "pc_audio" {
+        return "PC Audio".to_string();
     }
 
     last.split('_')
