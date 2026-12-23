@@ -19,38 +19,44 @@ export struct PanelControl {
 
 component TabButton inherits Rectangle {
     in property <string> label;
-    in property <bool> selected;
-    in property <bool> enabled: true;
+    in property <bool> active: false;
+    in property <bool> enabled-tab: true;
+    in property <color> active-bg-color: #202024;
+    in property <color> hover-bg-color: #1c1c20;
+    in property <color> inactive-bg-color: #151518;
+    in property <color> border-active-color: #B32635;
+    in property <color> border-inactive-color: #39393E;
+    in property <color> text-active-color: #D4D1CC;
+    in property <color> text-inactive-color: #97969A;
+    in property <color> text-disabled-color: #68686D;
+    in property <length> row-radius-px: 8px;
+    in property <length> space-4-px: 16px;
+    callback clicked;
 
-    width: 80px;
-    height: 40px;
-    background: selected ? root.surface-raised-color : (enabled ? root.surface-color : root.surface-color);
-    border-radius: 8px;
+    height: 56px;
+    background: active ? active-bg-color : (enabled-tab ? (touch.has-hover ? hover-bg-color : inactive-bg-color) : inactive-bg-color);
+    border-width: active ? 2px : (enabled-tab ? 1px : 0px);
+    border-color: active ? border-active-color : border-inactive-color;
+    border-radius: row-radius-px;
 
-    Text {
-        text: label;
-        color: selected ? root.accent-crimson-strong-color : (enabled ? root.text-primary-color : root.text-disabled-color);
-        font-family: "Cinzel";
-        font-size: 10px;
-        letter-spacing: 2px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    touch := TouchArea {
+        enabled: root.enabled-tab;
+        clicked => { root.clicked(); }
     }
 
-    clicked := TouchArea {
-        clicked => {
-            if enabled {
-                root.tab-selected(self.parent.index);
-            }
+    HorizontalLayout {
+        padding-left: space-4-px;
+        padding-right: space-4-px;
+        Text {
+            text: root.label;
+            color: root.active ? text-active-color : (root.enabled-tab ? text-inactive-color : text-disabled-color);
+            font-family: "Roboto";
+            font-size: 14px;
+            letter-spacing: 2px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
-}
-
-component DividerOrnament inherits Image {
-    source: root.divider-ornament-image;
-    width: root.divider-ornament-width-px;
-    height: root.divider-ornament-height-px;
-    colorize: root.frame-steel-color;
 }
 
 export component AppWindow inherits Window {
@@ -104,374 +110,469 @@ export component AppWindow inherits Window {
     callback quit();
     callback tab-selected(int);
     callback control-changed(string, string);
-
     property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
     Rectangle {
-        width: parent.width;
-        height: parent.height;
+        x: frame-inset-left;
+        y: frame-inset-top;
+        width: parent.width - frame-inset-left - frame-inset-right;
+        height: parent.height - frame-inset-top - frame-inset-bottom;
         background: canvas-color;
+        clip: true;
 
-        Image {
-            source: root.frame-image;
-            nine-slice: [32px, 32px, 32px, 32px];
-            width: 100%;
-            height: 100%;
-        }
+        VerticalLayout {
+            // Header bar
+            Rectangle {
+                height: 40px;
+                background: surface-color;
 
-        // Top bar
-        Rectangle {
-            width: parent.width - 2 * root.frame-inset-left;
-            height: 56px;
-            x: root.frame-inset-left;
-            y: root.frame-inset-top;
-            background: transparent;
+                WindowMoveArea {
+                    width: parent.width;
+                    height: parent.height;
+                }
 
-            HorizontalLayout {
-                spacing: 0;
-
-                // App title
                 Text {
+                    x: space-4-px;
                     text: "VESPER CAP";
                     color: text-primary-color;
                     font-family: "Cinzel";
-                    font-size: 14px;
+                    font-size: 18px;
                     letter-spacing: 4px;
                     vertical-alignment: center;
-                    padding-left: 8px;
                 }
 
-                // Tab bar (5 tabs)
-                HorizontalLayout {
-                    spacing: 0;
-                    padding-left: root.space-4-px;
-
-                    TabButton { label: "Capture"; selected: selected-tab == 0; enabled: true; }
-                    TabButton { label: "Audio"; selected: selected-tab == 1; enabled: true; }
-                    TabButton { label: "Encoder"; selected: selected-tab == 2; enabled: false; }
-                    TabButton { label: "Replay Buffer"; selected: selected-tab == 3; enabled: false; }
-                    TabButton { label: "Gallery"; selected: selected-tab == 4; enabled: false; }
+                // Simulated status area
+                Text {
+                    x: parent.width - 210px;
+                    width: 120px;
+                    text: "STATUS: mock idle";
+                    color: text-secondary-color;
+                    font-family: "Roboto";
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
                 }
 
-                // Divider ornament + status + close
-                HorizontalLayout {
-                    spacing: root.space-2-px;
-                    padding-right: 8px;
+                // Close button with vector Path icon and hover highlight
+                Rectangle {
+                    x: parent.width - 40px;
+                    width: 40px;
+                    height: 40px;
+                    background: close-touch.has-hover ? accent-crimson-color : transparent;
 
-                    DividerOrnament {}
-
-                    Text {
-                        text: "STATUS: mock idle";
-                        color: text-secondary-color;
-                        font-family: "Roboto";
-                        font-size: 10px;
-                        letter-spacing: 1px;
-                        vertical-alignment: center;
+                    Path {
+                        width: 12px;
+                        height: 12px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        stroke: close-touch.has-hover ? #FFFFFF : text-primary-color;
+                        stroke-width: 2px;
+                        commands: "M 0 0 L 12 12 M 12 0 L 0 12";
                     }
 
-                    // Close button (Path icon)
-                    Rectangle {
-                        width: 32px;
-                        height: 32px;
-                        border-radius: 6px;
-                        background: surface-raised-color;
-                        border-width: 1px;
-                        border-color: border-subtle-color;
-
-                        Path {
-                            path: "M 8 8 L 24 24 M 24 8 L 8 24";
-                            stroke-width: 2px;
-                            stroke-color: text-secondary-color;
-                            fill-rule: nonzero;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        close-touch := TouchArea {
-                            clicked => { root.quit(); }
-                        }
+                    close-touch := TouchArea {
+                        clicked => { quit(); }
                     }
                 }
             }
-        }
 
-        // Separator line
-        Rectangle {
-            width: parent.width - 2 * root.frame-inset-left;
-            height: root.separator-width-px;
-            x: root.frame-inset-left;
-            y: root.frame-inset-top + 56px;
-            background: border-subtle-color;
-        }
-
-        // Dynamic panel body + preview pane (schema-driven, no hardcoded screens)
-        Rectangle {
-            width: parent.width - 2 * root.frame-inset-left;
-            height: parent.height - root.frame-inset-top - root.frame-inset-bottom - 56px - root.separator-width-px;
-            x: root.frame-inset-left;
-            y: root.frame-inset-top + 56px + root.separator-width-px;
-            background: canvas-color;
-
+            // Divider ornament (from skin) — centered with horizontal rules flanking it
+            // Horizontal rules aligned to bottom of header bar (y=40)
             HorizontalLayout {
-                spacing: root.space-4-px;
-                padding: root.space-4-px;
+                alignment: center;
+                spacing: 0;
 
-                // Controls column
-                VerticalLayout {
-                    spacing: root.space-4-px;
-                    width: 300px;
-                    height: parent.height - 2 * root.space-4-px;
+                // Left rule: extends from canvas left edge to ornament
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
+                }
 
-                    // Panel title
-                    Text {
-                        text: root.panel-title;
-                        color: root.text-primary-color;
-                        font-family: "Cinzel";
-                        font-size: 16px;
-                        letter-spacing: 3px;
+                // Gap before ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
+                }
+
+                // Ornament (96x12) — vertically centered on the rule line
+                Image {
+                    source: divider-ornament-image;
+                    width: divider-ornament-width-px;
+                    height: divider-ornament-height-px;
+                    y: -(divider-ornament-height-px - separator-width-px) / 2;
+                }
+
+                // Gap after ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
+                }
+
+                // Right rule: extends from ornament to canvas right edge
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
+                }
+            }
+
+            // Tab bar
+            Rectangle {
+                height: 80px;
+                background: canvas-color;
+
+                HorizontalLayout {
+                    spacing: 16px;
+                    padding: space-4-px;
+                    alignment: start;
+
+                    TabButton {
+                        label: "CAPTURE";
+                        active: root.selected-tab == 0;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                        clicked => { root.selected-tab = 0; root.tab-selected(0); }
                     }
+                    TabButton {
+                        label: "AUDIO";
+                        active: root.selected-tab == 1;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                        clicked => { root.selected-tab = 1; root.tab-selected(1); }
+                    }
+                    TabButton {
+                        label: "ENCODER";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                    TabButton {
+                        label: "REPLAY BUFFER";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                    TabButton {
+                        label: "GALLERY";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                }
+            }
 
-                    for control in root.panel-controls:
-                        Rectangle {
-                            height: 36px;
-                            background: root.surface-color;
-                            border-radius: root.row-radius-px;
-                            border-width: 1px;
-                            border-color: root.border-subtle-color;
+            // Dynamic panel body + preview pane (schema-driven, no hardcoded screens)
+            Rectangle {
+                background: canvas-color;
 
-                            // Toggle
-                            HorizontalLayout {
-                                visible: control.kind == "toggle";
-                                padding-left: root.space-2-px;
-                                padding-right: root.space-2-px;
+                HorizontalLayout {
+                    spacing: root.space-4-px;
+                    padding: root.space-4-px;
 
-                                Text {
-                                    text: control.label;
-                                    color: root.text-primary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle { width: 1px; }
-                                Rectangle {
-                                    width: 40px; height: 20px;
-                                    border-radius: 10px;
-                                    background: control.value == "true" ? root.accent-crimson-color : root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 8px;
-                                    // toggle knob
-                                    Rectangle {
-                                        width: 14px; height: 14px;
-                                        border-radius: 7px;
-                                        background: #FFFFFF;
-                                        x: control.value == "true" ? 22px : 4px;
-                                        y: 3px;
-                                        animate x { duration: 100ms; easing: ease; }
+                    // Controls column
+                    VerticalLayout {
+                        spacing: root.space-4-px;
+                        width: 300px;
+
+                        // Panel title
+                        Text {
+                            text: root.panel-title;
+                            color: root.text-primary-color;
+                            font-family: "Cinzel";
+                            font-size: 16px;
+                            letter-spacing: 3px;
+                        }
+
+                        for control in root.panel-controls:
+                            Rectangle {
+                                height: 36px;
+                                background: root.surface-color;
+                                border-radius: root.row-radius-px;
+                                border-width: 1px;
+                                border-color: root.border-subtle-color;
+
+                                // Toggle
+                                HorizontalLayout {
+                                    visible: control.kind == "toggle";
+                                    padding-left: root.space-2-px;
+                                    padding-right: root.space-2-px;
+
+                                    Text {
+                                        text: control.label;
+                                        color: root.text-primary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        vertical-alignment: center;
                                     }
-                                    toggle-touch := TouchArea {
-                                        clicked => {
-                                            let new_val = control.value == "true" ? "false" : "true";
-                                            root.control-changed(control.config-key, new_val);
+                                    Rectangle { width: 1px; }
+                                    Rectangle {
+                                        width: 40px; height: 20px;
+                                        border-radius: 10px;
+                                        background: control.value == "true" ? root.accent-crimson-color : root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 8px;
+                                        // toggle knob
+                                        Rectangle {
+                                            width: 14px; height: 14px;
+                                            border-radius: 7px;
+                                            background: #FFFFFF;
+                                            x: control.value == "true" ? 22px : 4px;
+                                            y: 3px;
+                                            animate x { duration: 100ms; easing: ease; }
+                                        }
+                                        toggle-touch := TouchArea {
+                                            clicked => {
+                                                let new_val = control.value == "true" ? "false" : "true";
+                                                root.control-changed(control.config-key, new_val);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Spinner
+                                HorizontalLayout {
+                                    visible: control.kind == "spinner";
+                                    padding-left: root.space-2-px;
+                                    padding-right: root.space-2-px;
+
+                                    Text {
+                                        text: control.label;
+                                        color: root.text-primary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { width: 1px; }
+                                    Text {
+                                        text: control.value;
+                                        color: root.accent-crimson-strong-color;
+                                        font-family: "Roboto";
+                                        font-size: 15px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 40px;
+                                    }
+                                    Rectangle {
+                                        width: 20px; height: 20px;
+                                        border-radius: 4px;
+                                        background: root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 8px;
+                                        Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        plus-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "increment"); }
+                                        }
+                                    }
+                                    Rectangle {
+                                        width: 20px; height: 20px;
+                                        border-radius: 4px;
+                                        background: root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 8px;
+                                        Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        minus-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "decrement"); }
+                                        }
+                                    }
+                                }
+
+                                // Dropdown
+                                HorizontalLayout {
+                                    visible: control.kind == "dropdown";
+                                    padding-left: root.space-2-px;
+                                    padding-right: root.space-2-px;
+
+                                    Text {
+                                        text: control.label;
+                                        color: root.text-primary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { width: 1px; }
+                                    Text {
+                                        text: control.value;
+                                        color: root.accent-crimson-strong-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 100px;
+                                    }
+                                    Rectangle {
+                                        width: 20px; height: 20px;
+                                        border-radius: 4px;
+                                        background: root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 8px;
+                                        Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        prev-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "prev"); }
+                                        }
+                                    }
+                                    Rectangle {
+                                        width: 20px; height: 20px;
+                                        border-radius: 4px;
+                                        background: root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 8px;
+                                        Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        next-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "next"); }
+                                        }
+                                    }
+                                }
+
+                                // Label
+                                HorizontalLayout {
+                                    visible: control.kind == "label";
+                                    padding-left: root.space-2-px;
+                                    padding-right: root.space-2-px;
+
+                                    Text {
+                                        text: control.label;
+                                        color: root.text-secondary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: control.value;
+                                        color: root.text-primary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                // Button
+                                HorizontalLayout {
+                                    visible: control.kind == "button";
+                                    padding-left: root.space-2-px;
+                                    padding-right: root.space-2-px;
+
+                                    Text {
+                                        text: control.label;
+                                        color: root.text-primary-color;
+                                        font-family: "Roboto";
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        width: 80px; height: 24px;
+                                        border-radius: 4px;
+                                        background: root.surface-raised-color;
+                                        border-width: 1px;
+                                        border-color: root.border-subtle-color;
+                                        y: 6px;
+                                        Text {
+                                            text: control.value;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            color: root.text-primary-color;
+                                            font-size: 12px;
+                                        }
+                                        btn-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "clicked"); }
                                         }
                                     }
                                 }
                             }
-
-                            // Spinner
-                            HorizontalLayout {
-                                visible: control.kind == "spinner";
-                                padding-left: root.space-2-px;
-                                padding-right: root.space-2-px;
-
-                                Text {
-                                    text: control.label;
-                                    color: root.text-primary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle { width: 1px; }
-                                Text {
-                                    text: control.value;
-                                    color: root.accent-crimson-strong-color;
-                                    font-family: "Roboto";
-                                    font-size: 15px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: 40px;
-                                }
-                                Rectangle {
-                                    width: 20px; height: 20px;
-                                    border-radius: 4px;
-                                    background: root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 8px;
-                                    Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                    plus-touch := TouchArea {
-                                        clicked => { root.control-changed(control.config-key, "increment"); }
-                                    }
-                                }
-                                Rectangle {
-                                    width: 20px; height: 20px;
-                                    border-radius: 4px;
-                                    background: root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 8px;
-                                    Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                    minus-touch := TouchArea {
-                                        clicked => { root.control-changed(control.config-key, "decrement"); }
-                                    }
-                                }
-                            }
-
-                            // Dropdown
-                            HorizontalLayout {
-                                visible: control.kind == "dropdown";
-                                padding-left: root.space-2-px;
-                                padding-right: root.space-2-px;
-
-                                Text {
-                                    text: control.label;
-                                    color: root.text-primary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle { width: 1px; }
-                                Text {
-                                    text: control.value;
-                                    color: root.accent-crimson-strong-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: 100px;
-                                }
-                                Rectangle {
-                                    width: 20px; height: 20px;
-                                    border-radius: 4px;
-                                    background: root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 8px;
-                                    Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                    prev-touch := TouchArea {
-                                        clicked => { root.control-changed(control.config-key, "prev"); }
-                                    }
-                                }
-                                Rectangle {
-                                    width: 20px; height: 20px;
-                                    border-radius: 4px;
-                                    background: root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 8px;
-                                    Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                    next-touch := TouchArea {
-                                        clicked => { root.control-changed(control.config-key, "next"); }
-                                    }
-                                }
-                            }
-
-                            // Label
-                            HorizontalLayout {
-                                visible: control.kind == "label";
-                                padding-left: root.space-2-px;
-                                padding-right: root.space-2-px;
-
-                                Text {
-                                    text: control.label;
-                                    color: root.text-secondary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: control.value;
-                                    color: root.text-primary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            // Button
-                            HorizontalLayout {
-                                visible: control.kind == "button";
-                                padding-left: root.space-2-px;
-                                padding-right: root.space-2-px;
-
-                                Text {
-                                    text: control.label;
-                                    color: root.text-primary-color;
-                                    font-family: "Roboto";
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle {
-                                    width: 80px; height: 24px;
-                                    border-radius: 4px;
-                                    background: root.surface-raised-color;
-                                    border-width: 1px;
-                                    border-color: root.border-subtle-color;
-                                    y: 6px;
-                                    Text {
-                                        text: control.value;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        color: root.text-primary-color;
-                                        font-size: 12px;
-                                    }
-                                    btn-touch := TouchArea {
-                                        clicked => { root.control-changed(control.config-key, "clicked"); }
-                                    }
-                                }
-                            }
-                        }
-                }
-
-                // Preview pane (optional, driven by show_preview)
-                Rectangle {
-                    width: parent.width - 300px - 2 * root.space-4-px;
-                    height: parent.height - 2 * root.space-4-px;
-                    background: #000000;
-                    border-radius: root.preview-radius-px;
-                    clip: true;
-                    visible: show_preview;
-
-                    // Mock placeholder (live preview belongs to #17)
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: "NO SIGNAL";
-                            color: root.text-disabled-color;
-                            font-family: "Roboto";
-                            font-size: 14px;
-                            letter-spacing: 4px;
-                        }
-                        Text {
-                            text: "mock backend - live preview in #17";
-                            color: root.text-disabled-color;
-                            font-family: "Roboto";
-                            font-size: 10px;
-                        }
                     }
 
-                    // 9-slice preview frame ON TOP of inner content
-                    // (PR #25 lesson: visible border near outer edge, not at 32px)
-                    Image {
-                        source: root.preview-frame-image;
-                        nine-slice: [5px, 5px, 5px, 5px];
-                        width: 100%;
-                        height: 100%;
+                    // Preview pane (optional, driven by show_preview)
+                    Rectangle {
+                        width: parent.width - 300px - 2 * root.space-4-px;
+                        background: #000000;
+                        border-radius: root.preview-radius-px;
+                        clip: true;
+                        visible: show_preview;
+
+                        // Mock placeholder (live preview belongs to #17)
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: "NO SIGNAL";
+                                color: root.text-disabled-color;
+                                font-family: "Roboto";
+                                font-size: 14px;
+                                letter-spacing: 4px;
+                            }
+                            Text {
+                                text: "mock backend - live preview in #17";
+                                color: root.text-disabled-color;
+                                font-family: "Roboto";
+                                font-size: 10px;
+                            }
+                        }
+
+                        // 9-slice preview frame ON TOP of inner content
+                        // (PR #25 lesson: visible border near outer edge, not at 32px)
+                        Image {
+                            source: root.preview-frame-image;
+                            width: 100%;
+                            height: 100%;
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Full-window 9-slice frame — rendered ABOVE canvas so corner gems & inner stroke show
+    Image {
+        source: frame-image;
+        width: 100%;
+        height: 100%;
     }
 }

@@ -4,7 +4,9 @@ mod skin;
 
 use skin::{load_skin, parse_hex_color};
 use slint::fontique_012::fontique;
+use slint::{Model, ModelRc, VecModel};
 use std::error::Error;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
 use vesper_core::{AudioPanel, CapturePanel, DropdownSource, FeaturePanel, MockBackend};
@@ -27,7 +29,7 @@ impl PanelSpec {
         let mut model = panel.build_model();
         for control in &mut model {
             if let vesper_core::ControlKind::Dropdown(DropdownSource::Dynamic { source }) =
-                control.kind.deref()
+                &control.kind
             {
                 let options = match source.as_str() {
                     "monitors" => backend.monitors.clone(),
@@ -50,26 +52,26 @@ impl PanelSpec {
                         vesper_core::ControlKind::Label => "label",
                         vesper_core::ControlKind::Button => "button",
                     };
-                    let options = if let vesper_core::ControlKind::Dropdown(
-                        DropdownSource::Static(opts),
-                    ) = &c.kind
-                    {
-                        opts.iter()
-                            .map(|o| DropdownOptionSlint {
-                                label: o.label.clone().into(),
-                                value: o.value.clone().into(),
-                            })
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
+                    let options =
+                        if let vesper_core::ControlKind::Dropdown(DropdownSource::Static(opts)) =
+                            &c.kind
+                        {
+                            opts.iter()
+                                .map(|o| DropdownOptionSlint {
+                                    label: o.label.clone().into(),
+                                    value: o.value.clone().into(),
+                                })
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
                     PanelControl {
                         kind: kind.into(),
                         config_key: c.config_key.clone().into(),
-                        label: prettify_key(&c.config_key),
+                        label: prettify_key(&c.config_key).into(),
                         default_value: c.default_value.clone().into(),
                         value: c.default_value.clone().into(),
-                        options: options.into(),
+                        options: options.as_slice().into(),
                     }
                 })
                 .collect(),
@@ -80,16 +82,43 @@ impl PanelSpec {
 /// Human-readable label derived from a config key.
 fn prettify_key(key: &str) -> String {
     let parts: Vec<&str> = key.split('.').collect();
-    let last = parts.last().unwrap_or(key);
+    let last = parts.last().copied().unwrap_or(key);
     last.split('_')
         .map(|w| {
             let mut chars = w.chars();
-            let first = chars.next().map(|c| c.to_ascii_uppercase()).unwrap_or_default();
+            let first = chars
+                .next()
+                .map(|c| c.to_ascii_uppercase())
+                .unwrap_or_default();
             let rest = chars.as_str();
             format!("{first}{rest}")
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Push config values into the shared control model (and thus the UI).
+fn sync_control_values(model: &VecModel<PanelControl>, cfg: &vesper_config::VesperConfig) {
+    for i in 0..model.row_count() {
+        if let Some(mut row) = model.row_data(i) {
+            if let Some(v) = cfg.get_value(&row.config_key) {
+                row.value = v.into();
+                model.set_row_data(i, row);
+            }
+        }
+    }
+}
+
+/// Update every model row whose config key matches, pushing `value` to the UI.
+fn set_control_value(model: &VecModel<PanelControl>, key: &str, value: &str) {
+    for i in 0..model.row_count() {
+        if let Some(mut row) = model.row_data(i) {
+            if row.config_key.as_str() == key {
+                row.value = value.into();
+                model.set_row_data(i, row);
+            }
+        }
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -112,7 +141,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Load config
     let config_path = default_config_path();
     let loaded = load_config(&config_path)?;
-    let mut config: VesperConfig = loaded.config;
+    let config: VesperConfig = loaded.config;
     if let Some(diagnostic) = loaded.diagnostic {
         tracing::warn!("{}", diagnostic);
     }
@@ -160,7 +189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .collect()
     };
 
-    let panels_arc = Arc::new(panel_specs);
+    let panels_arc = Rc::new(panel_specs);
     let config_arc = Arc::new(Mutex::new(config));
     let config_path_arc = Arc::new(config_path);
 
@@ -265,59 +294,57 @@ fn main() -> Result<(), Box<dyn Error>> {
     ui.set_preview_radius_px(skin.metrics.preview_radius_px as f32);
 
     let ui_handle = ui.as_weak();
+    let ui_handle_tab = ui_handle.clone();
 
-    // Initialize with the first panel's spec
+    // Initialize with the first panel's spec, backed by a shared editable model
     let init_spec = &panels_arc[0];
-    let init_controls: Vec<PanelControl> = init_spec.controls.clone().into();
-    ui.set_panel_controls(init_controls);
+    let controls_model = Rc::new(VecModel::from(init_spec.controls.clone()));
+    ui.set_panel_controls(ModelRc::from(controls_model.clone()));
     ui.set_panel_title(init_spec.title.clone().into());
     ui.set_show_preview(init_spec.show_preview);
 
     // Sync all control values from config
     {
         let cfg = config_arc.lock().unwrap();
-        for control in &init_spec.controls {
-            if let Some(v) = cfg.get_value(&control.config_key) {
-                let key = control.config_key.clone().into();
-                ui.set_control_value(key, v.into());
-            }
-        }
+        sync_control_values(&controls_model, &cfg);
     }
 
     // Handle tab selection
-    ui.on_tab_selected(move |tab_index| {
-        let _span = tracing::span!(tracing::Level::INFO, "tab_selection", tab_index = tab_index);
-        let _enter = _span.enter();
-        tracing::info!("tab selected: {}", tab_index);
+    {
+        let panels_arc = panels_arc.clone();
+        let config_arc = config_arc.clone();
+        let controls_model = controls_model.clone();
+        let ui_handle = ui_handle_tab.clone();
+        ui.on_tab_selected(move |tab_index| {
+            let _span =
+                tracing::span!(tracing::Level::INFO, "tab_selection", tab_index = tab_index);
+            let _enter = _span.enter();
+            tracing::info!("tab selected: {}", tab_index);
 
-        let idx = tab_index as usize;
-        if idx >= panels_arc.len() {
-            return;
-        }
-        let spec = &panels_arc[idx];
-
-        if let Some(ui) = ui_handle.upgrade() {
-            let controls: Vec<PanelControl> = spec.controls.clone().into();
-            ui.set_panel_controls(controls);
-            ui.set_panel_title(spec.title.clone().into());
-            ui.set_show_preview(spec.show_preview);
-
-            // Sync control values from config
-            let cfg = config_arc.lock().unwrap();
-            for control in &spec.controls {
-                if let Some(v) = cfg.get_value(&control.config_key) {
-                    let key = control.config_key.clone().into();
-                    ui.set_control_value(key, v.into());
-                }
+            let idx = tab_index as usize;
+            if idx >= panels_arc.len() {
+                return;
             }
-        }
-    });
+            let spec = &panels_arc[idx];
+
+            if let Some(ui) = ui_handle.upgrade() {
+                controls_model.set_vec(spec.controls.clone());
+                ui.set_panel_title(spec.title.clone().into());
+                ui.set_show_preview(spec.show_preview);
+
+                // Sync control values from config
+                let cfg = config_arc.lock().unwrap();
+                sync_control_values(&controls_model, &cfg);
+            }
+        });
+    }
 
     // Handle control value changes
     {
         let config_arc = config_arc.clone();
         let config_path = config_path_arc.clone();
-        let ui_handle = ui_handle.clone();
+        let panels_arc = panels_arc.clone();
+        let controls_model = controls_model.clone();
         ui.on_control_changed(move |config_key, value| {
             let key = config_key.as_str();
             let action = value.as_str();
@@ -330,19 +357,23 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // Compute new value based on action
             let new_value = match action {
-                "increment" => {
-                    current_value.parse::<u32>().unwrap_or(0).saturating_add(1).to_string()
-                }
-                "decrement" => {
-                    current_value.parse::<u32>().unwrap_or(1).saturating_sub(1).to_string()
-                }
+                "increment" => current_value
+                    .parse::<u32>()
+                    .unwrap_or(0)
+                    .saturating_add(1)
+                    .to_string(),
+                "decrement" => current_value
+                    .parse::<u32>()
+                    .unwrap_or(1)
+                    .saturating_sub(1)
+                    .to_string(),
                 "prev" | "next" => {
                     // Dropdown navigation: find current index, move prev/next
                     let options: Vec<String> = {
                         let mut opts = Vec::new();
-                        for control in &panels_arc.iter().flat_map(|p| &p.controls) {
+                        for control in panels_arc.iter().flat_map(|p| &p.controls) {
                             if control.config_key == key {
-                                for opt in &control.options {
+                                for opt in control.options.iter() {
                                     opts.push(opt.value.to_string());
                                 }
                             }
@@ -379,9 +410,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     tracing::warn!(key, value = %new_value, "failed to set config value: {}", e);
                     // Revert to current config value
                     if let Some(current) = cfg.get_value(key) {
-                        if let Some(ui) = ui_handle.upgrade() {
-                            ui.set_control_value(key.into(), current.into());
-                        }
+                        set_control_value(&controls_model, key, &current);
                     }
                     return;
                 }
@@ -395,10 +424,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
 
-            // Push updated value back to UI
-            if let Some(ui) = ui_handle.upgrade() {
-                ui.set_control_value(key.into(), new_value.into());
-            }
+            // Push updated value back to UI (via shared model)
+            set_control_value(&controls_model, key, &new_value);
 
             tracing::info!(key, action, new_value, "config changed and saved");
         });

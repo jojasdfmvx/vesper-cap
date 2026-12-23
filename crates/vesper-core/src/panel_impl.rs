@@ -42,7 +42,7 @@ impl FeaturePanel for CapturePanel {
                 config_key: "fps".into(),
                 default_value: "60".into(),
                 validation: Some(Box::new(|value| match value.parse::<u32>() {
-                    Ok(v) if v >= 1 && v <= 240 => ValidationResult::Valid,
+                    Ok(v) if (1..=240).contains(&v) => ValidationResult::Valid,
                     Ok(_) => ValidationResult::Invalid("FPS must be between 1 and 240".into()),
                     Err(_) => ValidationResult::Invalid("FPS must be a number".into()),
                 })),
