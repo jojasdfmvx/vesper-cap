@@ -1,0 +1,195 @@
+//! Concrete panel implementations for Capture and Audio.
+//!
+//! These are pure-schema panels registered explicitly in main.rs.
+//! Each panel implements FeaturePanel and exposes its controls via build_model().
+
+use crate::config::{Control, ControlKind, DropdownSource, ValidationResult};
+use crate::error::VesperError;
+use crate::panel::FeaturePanel;
+
+/// Capture panel — monitor selection, FPS, preview enabled.
+pub struct CapturePanel;
+
+impl FeaturePanel for CapturePanel {
+    fn show_preview(&self) -> bool {
+        true
+    }
+
+    fn id(&self) -> &str {
+        "capture"
+    }
+
+    fn title(&self) -> &str {
+        "Capture"
+    }
+
+    fn order(&self) -> usize {
+        0
+    }
+
+    fn build_model(&self) -> Vec<Control> {
+        vec![
+            Control {
+                kind: ControlKind::Dropdown(DropdownSource::Dynamic {
+                    source: "monitors".into(),
+                }),
+                config_key: "monitor".into(),
+                default_value: "0".into(),
+                validation: None,
+            },
+            Control {
+                kind: ControlKind::Spinner,
+                config_key: "fps".into(),
+                default_value: "60".into(),
+                validation: Some(Box::new(|value| match value.parse::<u32>() {
+                    Ok(v) if v >= 1 && v <= 240 => ValidationResult::Valid,
+                    Ok(_) => ValidationResult::Invalid("FPS must be between 1 and 240".into()),
+                    Err(_) => ValidationResult::Invalid("FPS must be a number".into()),
+                })),
+            },
+            Control {
+                kind: ControlKind::Toggle,
+                config_key: "preview_enabled".into(),
+                default_value: "true".into(),
+                validation: None,
+            },
+        ]
+    }
+
+    fn handle_action(&mut self, _action: &str) -> Result<(), VesperError> {
+        Ok(())
+    }
+}
+
+/// Audio panel — PC audio toggle, microphone device selection, microphone enabled toggle.
+pub struct AudioPanel;
+
+impl FeaturePanel for AudioPanel {
+    fn show_preview(&self) -> bool {
+        true
+    }
+
+    fn id(&self) -> &str {
+        "audio"
+    }
+
+    fn title(&self) -> &str {
+        "Audio"
+    }
+
+    fn order(&self) -> usize {
+        1
+    }
+
+    fn build_model(&self) -> Vec<Control> {
+        vec![
+            Control {
+                kind: ControlKind::Toggle,
+                config_key: "pc_audio".into(),
+                default_value: "true".into(),
+                validation: None,
+            },
+            Control {
+                kind: ControlKind::Toggle,
+                config_key: "microphone_enabled".into(),
+                default_value: "false".into(),
+                validation: None,
+            },
+            Control {
+                kind: ControlKind::Dropdown(DropdownSource::Dynamic {
+                    source: "audio_devices".into(),
+                }),
+                config_key: "microphone".into(),
+                default_value: "default".into(),
+                validation: None,
+            },
+        ]
+    }
+
+    fn handle_action(&mut self, _action: &str) -> Result<(), VesperError> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{ControlKind, DropdownSource};
+
+    #[test]
+    fn capture_panel_schema() {
+        let panel = CapturePanel;
+        assert!(panel.show_preview());
+        assert_eq!(panel.id(), "capture");
+        assert_eq!(panel.title(), "Capture");
+        assert_eq!(panel.order(), 0);
+
+        let model = panel.build_model();
+        assert_eq!(model.len(), 3);
+
+        // Monitor dropdown (dynamic)
+        assert!(matches!(
+            &model[0].kind,
+            ControlKind::Dropdown(DropdownSource::Dynamic { source }) if source == "monitors"
+        ));
+        assert_eq!(model[0].config_key, "monitor");
+        assert_eq!(model[0].default_value, "0");
+
+        // FPS spinner with validation
+        assert!(matches!(&model[1].kind, ControlKind::Spinner));
+        assert_eq!(model[1].config_key, "fps");
+        assert_eq!(model[1].default_value, "60");
+        assert!(model[1].validation.is_some());
+
+        // Preview toggle
+        assert!(matches!(&model[2].kind, ControlKind::Toggle));
+        assert_eq!(model[2].config_key, "preview_enabled");
+        assert_eq!(model[2].default_value, "true");
+    }
+
+    #[test]
+    fn capture_panel_fps_validation() {
+        let panel = CapturePanel;
+        let model = panel.build_model();
+        let validation = model[1].validation.as_ref().unwrap();
+
+        assert!(matches!(validation("60"), ValidationResult::Valid));
+        assert!(matches!(validation("144"), ValidationResult::Valid));
+        assert!(matches!(validation("1"), ValidationResult::Valid));
+        assert!(matches!(validation("240"), ValidationResult::Valid));
+
+        assert!(matches!(validation("0"), ValidationResult::Invalid(_)));
+        assert!(matches!(validation("241"), ValidationResult::Invalid(_)));
+        assert!(matches!(validation("abc"), ValidationResult::Invalid(_)));
+    }
+
+    #[test]
+    fn audio_panel_schema() {
+        let panel = AudioPanel;
+        assert!(panel.show_preview());
+        assert_eq!(panel.id(), "audio");
+        assert_eq!(panel.title(), "Audio");
+        assert_eq!(panel.order(), 1);
+
+        let model = panel.build_model();
+        assert_eq!(model.len(), 3);
+
+        // PC audio toggle
+        assert!(matches!(&model[0].kind, ControlKind::Toggle));
+        assert_eq!(model[0].config_key, "pc_audio");
+        assert_eq!(model[0].default_value, "true");
+
+        // Microphone enabled toggle
+        assert!(matches!(&model[1].kind, ControlKind::Toggle));
+        assert_eq!(model[1].config_key, "microphone_enabled");
+        assert_eq!(model[1].default_value, "false");
+
+        // Microphone dropdown (dynamic)
+        assert!(matches!(
+            &model[2].kind,
+            ControlKind::Dropdown(DropdownSource::Dynamic { source }) if source == "audio_devices"
+        ));
+        assert_eq!(model[2].config_key, "microphone");
+        assert_eq!(model[2].default_value, "default");
+    }
+}

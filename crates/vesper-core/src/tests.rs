@@ -638,6 +638,7 @@ mod tests {
         let config = RecordingConfig {
             monitor_id: 1,
             fps: 120,
+            ..RecordingConfig::default()
         };
         assert_eq!(config.monitor_id, 1);
         assert_eq!(config.fps, 120);

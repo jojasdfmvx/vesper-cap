@@ -91,6 +91,8 @@ pub trait RecorderBackend: Send {
 pub struct MockBackend {
     /// Seeded monitor options.
     pub monitors: Vec<DropdownOption>,
+    /// Seeded audio device options.
+    pub audio_devices: Vec<DropdownOption>,
 }
 
 impl MockBackend {
@@ -107,12 +109,25 @@ impl MockBackend {
                     value: "1".into(),
                 },
             ],
+            audio_devices: vec![
+                DropdownOption {
+                    label: "Default Device".into(),
+                    value: "default".into(),
+                },
+                DropdownOption {
+                    label: "Microphone Array".into(),
+                    value: "mic-array".into(),
+                },
+            ],
         }
     }
 
     /// Create a MockBackend with custom seeded monitors.
     pub fn with_monitors(monitors: Vec<DropdownOption>) -> Self {
-        Self { monitors }
+        Self {
+            monitors,
+            audio_devices: Self::new().audio_devices,
+        }
     }
 }
 
