@@ -54,6 +54,14 @@ frame_slice_left_px = 32
 frame_slice_top_px = 32
 frame_slice_right_px = 32
 frame_slice_bottom_px = 32
+# Canvas insets = inner edge of the visible outer border stroke (NOT the 9-slice protection zones).
+# Measured from frame-9slice.png stretchable regions:
+# Top/left: 7px border at 1px inset → inner edge at 8px
+# Right/bottom: double border; outer cluster at 2-4px from edge → inner edge at 5px
+canvas_inset_top_px = 8
+canvas_inset_left_px = 8
+canvas_inset_right_px = 5
+canvas_inset_bottom_px = 5
 preview_frame_width_px = 320
 preview_frame_height_px = 180
 preview_frame_slice_left_px = 32

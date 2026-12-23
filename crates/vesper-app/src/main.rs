@@ -137,11 +137,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     ));
 
     ui.set_space_4_px(skin.metrics.space_4_px as f32);
+    ui.set_space_2_px(skin.metrics.space_2_px as f32);
     ui.set_row_radius_px(skin.metrics.row_radius_px as f32);
-    ui.set_frame_inset_left(skin.metrics.frame_slice_left_px as f32);
-    ui.set_frame_inset_top(skin.metrics.frame_slice_top_px as f32);
-    ui.set_frame_inset_right(skin.metrics.frame_slice_right_px as f32);
-    ui.set_frame_inset_bottom(skin.metrics.frame_slice_bottom_px as f32);
+    ui.set_separator_width_px(skin.metrics.separator_width_px as f32);
+    ui.set_divider_ornament_width_px(skin.metrics.divider_ornament_width_px as f32);
+    ui.set_divider_ornament_height_px(skin.metrics.divider_ornament_height_px as f32);
+    // Canvas inset = inner edge of visible outer border stroke (NOT the 9-slice corner protection zones).
+    // 32px frame_slice_* is for nine-slice corner gems; border sits closer to outer edge.
+    // Top/left: 7px border at 1px inset → inner edge at 8px
+    // Right/bottom: double border; outer cluster at 2-4px from edge → inner edge at 5px
+    ui.set_frame_inset_left(skin.metrics.canvas_inset_left_px as f32);
+    ui.set_frame_inset_top(skin.metrics.canvas_inset_top_px as f32);
+    ui.set_frame_inset_right(skin.metrics.canvas_inset_right_px as f32);
+    ui.set_frame_inset_bottom(skin.metrics.canvas_inset_bottom_px as f32);
 
     ui.set_frame_image(images.get("frame_9slice").cloned().unwrap_or_default());
     ui.set_preview_frame_image(images.get("preview_frame").cloned().unwrap_or_default());

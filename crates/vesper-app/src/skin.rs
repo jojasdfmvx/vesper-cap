@@ -194,6 +194,14 @@ pub struct Metrics {
     pub frame_slice_right_px: i32,
     #[serde(rename = "frame_slice_bottom_px")]
     pub frame_slice_bottom_px: i32,
+    #[serde(rename = "canvas_inset_top_px")]
+    pub canvas_inset_top_px: i32,
+    #[serde(rename = "canvas_inset_left_px")]
+    pub canvas_inset_left_px: i32,
+    #[serde(rename = "canvas_inset_right_px")]
+    pub canvas_inset_right_px: i32,
+    #[serde(rename = "canvas_inset_bottom_px")]
+    pub canvas_inset_bottom_px: i32,
     #[serde(rename = "preview_frame_width_px")]
     pub preview_frame_width_px: i32,
     #[serde(rename = "preview_frame_height_px")]
@@ -245,6 +253,10 @@ impl Default for Metrics {
             frame_slice_top_px: 32,
             frame_slice_right_px: 32,
             frame_slice_bottom_px: 32,
+            canvas_inset_top_px: 8,
+            canvas_inset_left_px: 8,
+            canvas_inset_right_px: 5,
+            canvas_inset_bottom_px: 5,
             preview_frame_width_px: 320,
             preview_frame_height_px: 180,
             preview_frame_slice_left_px: 32,

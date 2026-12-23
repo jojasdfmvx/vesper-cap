@@ -63,8 +63,12 @@ export component AppWindow inherits Window {
     in property <color> accent-crimson-strong-color: #E0444C;
 
     // Skin metrics
+    in property <length> space-2-px: 8px;
     in property <length> space-4-px: 16px;
     in property <length> row-radius-px: 8px;
+    in property <length> separator-width-px: 1px;
+    in property <length> divider-ornament-width-px: 96px;
+    in property <length> divider-ornament-height-px: 12px;
     in property <length> frame-inset-left: 32px;
     in property <length> frame-inset-top: 32px;
     in property <length> frame-inset-right: 32px;
@@ -151,12 +155,45 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // Divider ornament (from skin)
-            Image {
-                source: divider-ornament-image;
-                width: 96px;
-                height: 12px;
-                horizontal-alignment: center;
+            // Divider ornament (from skin) — centered with horizontal rules flanking it
+            HorizontalLayout {
+                alignment: center;
+                spacing: 0;
+
+                // Left rule: extends from canvas left edge to ornament
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
+                }
+
+                // Gap before ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
+                }
+
+                // Ornament (96x12)
+                Image {
+                    source: divider-ornament-image;
+                    width: divider-ornament-width-px;
+                    height: divider-ornament-height-px;
+                }
+
+                // Gap after ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
+                }
+
+                // Right rule: extends from ornament to canvas right edge
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
+                }
             }
 
             // Tab bar
