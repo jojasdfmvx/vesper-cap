@@ -107,10 +107,14 @@ export component AppWindow inherits Window {
     in property <string> panel-title: "";
     in property <bool> show_preview: false;
     in property <[PanelControl]> panel-controls: [];
+    in property <bool> recording: false;
+    in property <string> recording-time: "00:00";
 
     callback quit();
     callback tab-selected(int);
     callback control-changed(string, string);
+    callback start-recording();
+    callback stop-recording();
     property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
@@ -143,17 +147,69 @@ export component AppWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                // Simulated status area
-                Text {
+                // Simulated status area (REC badge + timer)
+                HorizontalLayout {
                     x: parent.width - 210px;
                     width: 120px;
-                    text: "STATUS: mock idle";
-                    color: text-secondary-color;
-                    font-family: "Roboto";
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
+                    spacing: 4px;
+
+
+                    // REC badge
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 4px;
+                        background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
+                        border-width: 1px;
+                        border-color: root.border-subtle-color;
+                        Text {
+                            text: "REC";
+                            color: #FFFFFF;
+                            font-family: "Roboto";
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Elapsed timer
+                    Text {
+                        text: root.recording-time;
+                        color: root.text-secondary-color;
+                        font-family: "Roboto";
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
                 }
+
+                // Start/Stop Recording button
+                Rectangle {
+                    x: parent.width - 120px;
+                    width: 80px;
+                    height: 24px;
+                    border-radius: 4px;
+                    background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
+                    border-width: 1px;
+                    border-color: root.border-subtle-color;
+                    y: 8px;
+                    Text {
+                        text: root.recording ? "STOP" : "START";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: #FFFFFF;
+                        font-size: 12px;
+                    }
+                    record-touch := TouchArea {
+                        clicked => {
+                            if (root.recording) {
+                                root.stop-recording();
+                            } else {
+                                root.start-recording();
+                            }
+                        }
+                    }
+                }
+
 
                 // Close button with vector Path icon and hover highlight
                 Rectangle {

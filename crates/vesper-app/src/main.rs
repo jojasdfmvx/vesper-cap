@@ -9,7 +9,9 @@ use std::error::Error;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
-use vesper_core::{AudioPanel, CapturePanel, DropdownSource, FeaturePanel, MockBackend};
+use vesper_core::{
+    AudioPanel, CapturePanel, Command, DropdownSource, EngineEvent, FeaturePanel, MockBackend,
+};
 
 /// A fully resolved, renderable panel specification.
 ///
@@ -189,6 +191,36 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Build panel registry — sorted by order, resolved against MockBackend
     let mock = MockBackend::new();
     let panels: Vec<Box<dyn FeaturePanel>> = vec![Box::new(CapturePanel), Box::new(AudioPanel)];
+
+    // Create communication channels for MockBackend
+    let (command_tx, _command_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<EngineEvent>(32);
+    let (preview_tx, preview_rx) = tokio::sync::mpsc::channel::<vesper_core::PreviewFrame>(4);
+    let (_state_tx, state_rx) =
+        tokio::sync::watch::channel(vesper_core::state::AppState::default());
+
+    // Spawn preview frame generator thread (~15 FPS)
+    let _preview_task = tokio::spawn(async move {
+        const PREVIEW_FPS: u64 = 15;
+        const PREVIEW_WIDTH: u32 = 160;
+        const PREVIEW_HEIGHT: u32 = 90;
+        let mut frame_index: u64 = 0;
+        let mut interval =
+            tokio::time::interval(std::time::Duration::from_millis(1000 / PREVIEW_FPS));
+        loop {
+            interval.tick().await;
+            let frame = vesper_core::PreviewFrame {
+                width: PREVIEW_WIDTH,
+                height: PREVIEW_HEIGHT,
+                frame_index,
+                data: vec![(frame_index % 256) as u8; (PREVIEW_WIDTH * PREVIEW_HEIGHT) as usize],
+            };
+            frame_index += 1;
+            if preview_tx.send(frame).await.is_err() {
+                break;
+            }
+        }
+    });
     let panel_specs: Vec<PanelSpec> = {
         let mut sorted: Vec<_> = panels.iter().collect();
         sorted.sort_by_key(|p| p.order());
@@ -440,12 +472,91 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
     }
 
+    // State watcher task - polls state_rx for mode changes
+    let mut state_rx_clone = state_rx.clone();
+    let ui_handle_state = ui_handle.clone();
+    tokio::spawn(async move {
+        let mut last_recording = false;
+        let mut recording_start_time: Option<std::time::Instant> = None;
+        loop {
+            match state_rx_clone.changed().await {
+                Ok(_) => {}
+                Err(_) => break,
+            }
+            let state = state_rx_clone.borrow().clone();
+            let is_recording = matches!(state.mode, vesper_core::state::SessionMode::Recording);
+            if is_recording && !last_recording {
+                recording_start_time = Some(std::time::Instant::now());
+            } else if !is_recording && last_recording {
+                recording_start_time = None;
+            }
+            last_recording = is_recording;
+            if let Some(ui) = ui_handle_state.upgrade() {
+                ui.set_recording(is_recording);
+                if is_recording {
+                    if let Some(start) = recording_start_time {
+                        let secs = start.elapsed().as_secs();
+                        let hh = secs / 3600;
+                        let mm = (secs % 3600) / 60;
+                        let ss = secs % 60;
+                        let time_str = if hh > 0 {
+                            format!("{:02}:{:02}:{:02}", hh, mm, ss)
+                        } else {
+                            format!("{:02}:{:02}", mm, ss)
+                        };
+                        ui.set_recording_time(time_str.into());
+                    }
+                } else {
+                    ui.set_recording_time("00:00".into());
+                }
+            } else {
+                break;
+            }
+        }
+    });
+
+    // Event consumer task
+    let mut event_rx_task = event_rx;
+    let ui_handle_event = ui_handle.clone();
+    tokio::spawn(async move {
+        while let Some(event) = event_rx_task.recv().await {
+            tracing::debug!("engine event: {:?}", event);
+            let _ = ui_handle_event.upgrade();
+        }
+    });
+
+    // Preview frame consumer task
+    let mut preview_rx_task = preview_rx;
+    let _ui_handle_preview = ui_handle.clone();
+    let show_preview_arc = std::sync::Arc::new(std::sync::Mutex::new(init_spec.show_preview));
+    tokio::spawn(async move {
+        while let Some(frame) = preview_rx_task.recv().await {
+            let show_preview = *show_preview_arc.lock().unwrap();
+            if !show_preview {
+                continue;
+            }
+            tracing::trace!("received preview frame {}", frame.frame_index);
+        }
+    });
+
+    // Start/Stop recording callbacks
+    let command_tx_start = command_tx.clone();
+    let command_tx_stop = command_tx.clone();
+    ui.on_start_recording(move || {
+        std::mem::drop(command_tx_start.send(Command::Start));
+    });
+
+    ui.on_stop_recording(move || {
+        std::mem::drop(command_tx_stop.send(Command::Stop));
+    });
+
     ui.on_quit(move || {
         if let Some(ui) = ui_handle.upgrade() {
             if let Err(e) = ui.hide() {
                 tracing::warn!("failed to hide window: {}", e);
             }
         }
+        drop(command_tx.clone());
         std::process::exit(0);
     });
 
