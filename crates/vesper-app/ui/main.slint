@@ -94,13 +94,13 @@ export component AppWindow inherits Window {
     in property <length> preview-inset-left: 5px;
     in property <length> preview-inset-top: 5px;
     in property <length> preview-inset-right: 5px;
-    in property <length> preview-inset-bottom: 5px;
-    in property <length> preview-radius-px: 4px;
+    in property <length> preview-inset-bottom: 7px;
+    in property <length> preview-radius-px: 12px;
 
     // Skin images
     in property <image> frame-image;
-    in property <image> preview-frame-image;
     in property <image> divider-ornament-image;
+    in property <image> preview-frame-image;
 
     // Panel state (set from Rust via generated setters)
     in property <string> panel-title: "";

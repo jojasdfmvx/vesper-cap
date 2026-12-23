@@ -259,10 +259,10 @@ impl Default for Metrics {
             canvas_inset_bottom_px: 5,
             preview_frame_width_px: 320,
             preview_frame_height_px: 180,
-            preview_frame_slice_left_px: 32,
-            preview_frame_slice_top_px: 32,
-            preview_frame_slice_right_px: 32,
-            preview_frame_slice_bottom_px: 32,
+            preview_frame_slice_left_px: 5,
+            preview_frame_slice_top_px: 5,
+            preview_frame_slice_right_px: 5,
+            preview_frame_slice_bottom_px: 7,
         }
     }
 }
