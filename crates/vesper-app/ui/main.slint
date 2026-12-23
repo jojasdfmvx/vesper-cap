@@ -80,6 +80,7 @@ export component AppWindow inherits Window {
 
     // Skin metrics
     in property <length> space-2-px: 8px;
+    in property <length> space-3-px: 12px;
     in property <length> space-4-px: 16px;
     in property <length> row-radius-px: 8px;
     in property <length> separator-width-px: 1px;
@@ -315,7 +316,6 @@ export component AppWindow inherits Window {
 
                     // Controls column
                     VerticalLayout {
-                        spacing: root.space-4-px;
                         width: 300px;
 
                         // Panel title
@@ -326,6 +326,9 @@ export component AppWindow inherits Window {
                             font-size: 16px;
                             letter-spacing: 3px;
                         }
+
+                        // 12px spacer below heading (space_3_px)
+                        Rectangle { height: root.space-3-px; }
 
                         for control in root.panel-controls:
                             Rectangle {
@@ -404,9 +407,9 @@ export component AppWindow inherits Window {
                                         border-width: 1px;
                                         border-color: root.border-subtle-color;
                                         y: 8px;
-                                        Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        plus-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "increment"); }
+                                        Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        minus-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "decrement"); }
                                         }
                                     }
                                     Rectangle {
@@ -416,9 +419,9 @@ export component AppWindow inherits Window {
                                         border-width: 1px;
                                         border-color: root.border-subtle-color;
                                         y: 8px;
-                                        Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
-                                        minus-touch := TouchArea {
-                                            clicked => { root.control-changed(control.config-key, "decrement"); }
+                                        Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
+                                        plus-touch := TouchArea {
+                                            clicked => { root.control-changed(control.config-key, "increment"); }
                                         }
                                     }
                                 }
@@ -528,6 +531,11 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
+                            // 8px spacer between controls (space_2_px)
+                            Rectangle { height: root.space-2-px; }
+
+                        // Flex spacer at the end to push remaining space to bottom
+                        Rectangle { height: 0; vertical-stretch: 1; }
                     }
 
                     // Preview pane (optional, driven by show_preview)
@@ -547,12 +555,14 @@ export component AppWindow inherits Window {
                                 font-family: "Roboto";
                                 font-size: 14px;
                                 letter-spacing: 4px;
+                                horizontal-alignment: center;
                             }
                             Text {
                                 text: "mock backend - live preview in #17";
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
                                 font-size: 10px;
+                                horizontal-alignment: center;
                             }
                         }
 

@@ -192,4 +192,58 @@ mod tests {
         assert_eq!(model[2].config_key, "microphone");
         assert_eq!(model[2].default_value, "default");
     }
+
+    #[test]
+    fn capture_panel_handle_action_is_noop() {
+        let mut panel = CapturePanel;
+        // handle_action should succeed without error for any action string
+        assert!(panel.handle_action("increment").is_ok());
+        assert!(panel.handle_action("decrement").is_ok());
+        assert!(panel.handle_action("prev").is_ok());
+        assert!(panel.handle_action("next").is_ok());
+        assert!(panel.handle_action("clicked").is_ok());
+        assert!(panel.handle_action("toggle").is_ok());
+        assert!(panel.handle_action("any_string").is_ok());
+    }
+
+    #[test]
+    fn audio_panel_handle_action_is_noop() {
+        let mut panel = AudioPanel;
+        assert!(panel.handle_action("increment").is_ok());
+        assert!(panel.handle_action("decrement").is_ok());
+        assert!(panel.handle_action("prev").is_ok());
+        assert!(panel.handle_action("next").is_ok());
+        assert!(panel.handle_action("clicked").is_ok());
+        assert!(panel.handle_action("toggle").is_ok());
+        assert!(panel.handle_action("any_string").is_ok());
+    }
+
+    #[test]
+    fn panel_registration_order() {
+        let capture = CapturePanel;
+        let audio = AudioPanel;
+        // Panels should be registered in order: Capture (0), Audio (1)
+        assert_eq!(capture.order(), 0);
+        assert_eq!(audio.order(), 1);
+        assert_eq!(capture.id(), "capture");
+        assert_eq!(audio.id(), "audio");
+    }
+
+    #[test]
+    fn show_preview_semantics() {
+        let capture = CapturePanel;
+        let audio = AudioPanel;
+        // Both panels should show preview in the current implementation
+        assert!(capture.show_preview());
+        assert!(audio.show_preview());
+    }
+
+    #[test]
+    fn recording_config_default() {
+        use crate::RecordingConfig;
+        let cfg = RecordingConfig::default();
+        assert_eq!(cfg.monitor_id, 0);
+        assert_eq!(cfg.fps, 60);
+        assert!(cfg.preview_enabled);
+    }
 }

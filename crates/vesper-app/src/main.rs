@@ -83,6 +83,12 @@ impl PanelSpec {
 fn prettify_key(key: &str) -> String {
     let parts: Vec<&str> = key.split('.').collect();
     let last = parts.last().copied().unwrap_or(key);
+
+    // Special handling for "fps" to capitalize as "FPS"
+    if last == "fps" {
+        return "FPS".to_string();
+    }
+
     last.split('_')
         .map(|w| {
             let mut chars = w.chars();
