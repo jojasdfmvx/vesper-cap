@@ -508,7 +508,7 @@ fn load_custom_assets(
     Ok(images)
 }
 
-/// Apply nine-slice edges to the frame image using metrics from skin.
+/// Apply nine-slice edges to the frame and preview-frame images using metrics from skin.
 fn apply_frame_nine_slice(
     images: &mut HashMap<String, Image>,
     metrics: &Metrics,
@@ -520,10 +520,19 @@ fn apply_frame_nine_slice(
             metrics.frame_slice_bottom_px as u16,
             metrics.frame_slice_left_px as u16,
         );
-        Ok(())
     } else {
-        Err(SkinError::MissingEmbeddedAsset("frame_9slice"))
+        return Err(SkinError::MissingEmbeddedAsset("frame_9slice"));
     }
+
+    if let Some(preview_img) = images.get_mut("preview_frame") {
+        preview_img.set_nine_slice_edges(
+            metrics.preview_frame_slice_top_px as u16,
+            metrics.preview_frame_slice_right_px as u16,
+            metrics.preview_frame_slice_bottom_px as u16,
+            metrics.preview_frame_slice_left_px as u16,
+        );
+    }
+    Ok(())
 }
 
 /// Parse hex color string (#RRGGBB or #RRGGBBAA) to Slint color string (pass-through validated).

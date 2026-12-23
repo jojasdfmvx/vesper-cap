@@ -558,10 +558,13 @@ export component AppWindow inherits Window {
 
                         // 9-slice preview frame ON TOP of inner content
                         // (PR #25 lesson: visible border near outer edge, not at 32px)
+                        // Inset the 9-slice so its border aligns with the dark bg inner edge
                         Image {
                             source: root.preview-frame-image;
-                            width: 100%;
-                            height: 100%;
+                            x: root.preview-inset-left;
+                            y: root.preview-inset-top;
+                            width: parent.width - root.preview-inset-left - root.preview-inset-right;
+                            height: parent.height - root.preview-inset-top - root.preview-inset-bottom;
                         }
                     }
                 }
