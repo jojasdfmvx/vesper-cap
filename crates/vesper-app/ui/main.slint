@@ -1,16 +1,27 @@
-// Vesper Cap - app shell
-// Design tokens from docs/DESIGN.md
+// Vesper Cap - app shell with runtime skinning
+// Design tokens from docs/DESIGN.md and skin.toml
+
 component TabButton inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
     in property <bool> enabled-tab: true;
+    in property <color> active-bg-color: #202024;
+    in property <color> hover-bg-color: #1c1c20;
+    in property <color> inactive-bg-color: #151518;
+    in property <color> border-active-color: #B32635;
+    in property <color> border-inactive-color: #39393E;
+    in property <color> text-active-color: #D4D1CC;
+    in property <color> text-inactive-color: #97969A;
+    in property <color> text-disabled-color: #68686D;
+    in property <length> row-radius-px: 8px;
+    in property <length> space-4-px: 16px;
     callback clicked;
 
     height: 56px;
-    background: active ? #202024 : (enabled-tab ? (touch.has-hover ? #1c1c20 : #151518) : #151518);
+    background: active ? active-bg-color : (enabled-tab ? (touch.has-hover ? hover-bg-color : inactive-bg-color) : inactive-bg-color);
     border-width: active ? 2px : (enabled-tab ? 1px : 0px);
-    border-color: active ? #B32635 : #39393E;
-    border-radius: 8px;
+    border-color: active ? border-active-color : border-inactive-color;
+    border-radius: row-radius-px;
 
     touch := TouchArea {
         enabled: root.enabled-tab;
@@ -18,11 +29,11 @@ component TabButton inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
+        padding-left: space-4-px;
+        padding-right: space-4-px;
         Text {
             text: root.label;
-            color: root.active ? #D4D1CC : (root.enabled-tab ? #97969A : #68686D);
+            color: root.active ? text-active-color : (root.enabled-tab ? text-inactive-color : text-disabled-color);
             font-family: "Roboto";
             font-size: 14px;
             letter-spacing: 2px;
@@ -35,123 +46,256 @@ component TabButton inherits Rectangle {
 export component AppWindow inherits Window {
     title: "Vesper Cap";
     no-frame: true;
-    background: #0B0B0D;
+    background: transparent;
     preferred-width: 800px;
     preferred-height: 600px;
+
+    // Skin colors
+    in property <color> canvas-color: #0B0B0D;
+    in property <color> surface-color: #151518;
+    in property <color> surface-raised-color: #202024;
+    in property <color> border-subtle-color: #39393E;
+    in property <color> frame-steel-color: #77777D;
+    in property <color> text-primary-color: #D4D1CC;
+    in property <color> text-secondary-color: #97969A;
+    in property <color> text-disabled-color: #68686D;
+    in property <color> accent-crimson-color: #B32635;
+    in property <color> accent-crimson-strong-color: #E0444C;
+
+    // Skin metrics
+    in property <length> space-2-px: 8px;
+    in property <length> space-4-px: 16px;
+    in property <length> row-radius-px: 8px;
+    in property <length> separator-width-px: 1px;
+    in property <length> divider-ornament-width-px: 96px;
+    in property <length> divider-ornament-height-px: 12px;
+    in property <length> frame-inset-left: 32px;
+    in property <length> frame-inset-top: 32px;
+    in property <length> frame-inset-right: 32px;
+    in property <length> frame-inset-bottom: 32px;
+
+    // Skin images
+    in property <image> frame-image;
+    in property <image> preview-frame-image;
+    in property <image> divider-ornament-image;
 
     callback quit();
     callback tab-selected(int);
     property <int> selected-tab: 0;
 
-    VerticalLayout {
-        // Header bar
-        Rectangle {
-            height: 40px;
-            background: #151518;
-            
-            WindowMoveArea {
-                width: parent.width;
-                height: parent.height;
-            }
+    // Inner canvas inset by frame slices
+    Rectangle {
+        x: frame-inset-left;
+        y: frame-inset-top;
+        width: parent.width - frame-inset-left - frame-inset-right;
+        height: parent.height - frame-inset-top - frame-inset-bottom;
+        background: canvas-color;
+        clip: true;
 
-            Text {
-                x: 16px;
-                text: "VESPER CAP";
-                color: #D4D1CC;
-                font-family: "Cinzel";
-                font-size: 18px;
-                letter-spacing: 4px;
-                vertical-alignment: center;
-            }
-
-            // Simulated status area
-            Text {
-                x: parent.width - 210px;
-                width: 120px;
-                text: "STATUS: mock idle";
-                color: #97969A;
-                font-family: "Roboto";
-                font-size: 12px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-
-            // Close button with vector Path icon and hover highlight
+        VerticalLayout {
+            // Header bar
             Rectangle {
-                x: parent.width - 40px;
-                width: 40px;
                 height: 40px;
-                background: close-touch.has-hover ? #B32635 : transparent;
-                
-                Path {
-                    width: 12px;
-                    height: 12px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    stroke: close-touch.has-hover ? #FFFFFF : #D4D1CC;
-                    stroke-width: 2px;
-                    commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                background: surface-color;
+
+                WindowMoveArea {
+                    width: parent.width;
+                    height: parent.height;
                 }
-                
-                close-touch := TouchArea {
-                    clicked => { quit(); }
+
+                Text {
+                    x: space-4-px;
+                    text: "VESPER CAP";
+                    color: text-primary-color;
+                    font-family: "Cinzel";
+                    font-size: 18px;
+                    letter-spacing: 4px;
+                    vertical-alignment: center;
+                }
+
+                // Simulated status area
+                Text {
+                    x: parent.width - 210px;
+                    width: 120px;
+                    text: "STATUS: mock idle";
+                    color: text-secondary-color;
+                    font-family: "Roboto";
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                // Close button with vector Path icon and hover highlight
+                Rectangle {
+                    x: parent.width - 40px;
+                    width: 40px;
+                    height: 40px;
+                    background: close-touch.has-hover ? accent-crimson-color : transparent;
+
+                    Path {
+                        width: 12px;
+                        height: 12px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        stroke: close-touch.has-hover ? #FFFFFF : text-primary-color;
+                        stroke-width: 2px;
+                        commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                    }
+
+                    close-touch := TouchArea {
+                        clicked => { quit(); }
+                    }
                 }
             }
-        }
 
-        // Divider ornament
-        Rectangle {
-            height: 2px;
-            background: #39393E;
-        }
-
-        // Tab bar
-        Rectangle {
-            height: 80px;
-            background: #0B0B0D;
-            
+            // Divider ornament (from skin) — centered with horizontal rules flanking it
+            // Horizontal rules aligned to bottom of header bar (y=40)
             HorizontalLayout {
-                spacing: 16px;
-                padding: 16px;
-                alignment: start;
+                alignment: center;
+                spacing: 0;
 
-                TabButton {
-                    label: "CAPTURE";
-                    active: root.selected-tab == 0;
-                    clicked => { root.selected-tab = 0; root.tab-selected(0); }
+                // Left rule: extends from canvas left edge to ornament
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
                 }
-                TabButton {
-                    label: "AUDIO";
-                    active: root.selected-tab == 1;
-                    clicked => { root.selected-tab = 1; root.tab-selected(1); }
+
+                // Gap before ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
                 }
-                TabButton {
-                    label: "ENCODER";
-                    enabled-tab: false;
+
+                // Ornament (96x12) — vertically centered on the rule line
+                Image {
+                    source: divider-ornament-image;
+                    width: divider-ornament-width-px;
+                    height: divider-ornament-height-px;
+                    y: -(divider-ornament-height-px - separator-width-px) / 2;
                 }
-                TabButton {
-                    label: "REPLAY BUFFER";
-                    enabled-tab: false;
+
+                // Gap after ornament (8px)
+                Rectangle {
+                    width: space-2-px;
+                    height: 1px;
+                    background: transparent;
                 }
-                TabButton {
-                    label: "GALLERY";
-                    enabled-tab: false;
+
+                // Right rule: extends from ornament to canvas right edge
+                Rectangle {
+                    height: separator-width-px;
+                    width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
+                    background: border-subtle-color;
+                }
+            }
+
+            // Tab bar
+            Rectangle {
+                height: 80px;
+                background: canvas-color;
+
+                HorizontalLayout {
+                    spacing: 16px;
+                    padding: space-4-px;
+                    alignment: start;
+
+                    TabButton {
+                        label: "CAPTURE";
+                        active: root.selected-tab == 0;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                        clicked => { root.selected-tab = 0; root.tab-selected(0); }
+                    }
+                    TabButton {
+                        label: "AUDIO";
+                        active: root.selected-tab == 1;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                        clicked => { root.selected-tab = 1; root.tab-selected(1); }
+                    }
+                    TabButton {
+                        label: "ENCODER";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                    TabButton {
+                        label: "REPLAY BUFFER";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                    TabButton {
+                        label: "GALLERY";
+                        enabled-tab: false;
+                        active-bg-color: surface-raised-color;
+                        hover-bg-color: surface-color;
+                        inactive-bg-color: surface-color;
+                        border-active-color: accent-crimson-color;
+                        border-inactive-color: border-subtle-color;
+                        text-active-color: text-primary-color;
+                        text-inactive-color: text-secondary-color;
+                        text-disabled-color: text-disabled-color;
+                        row-radius-px: root.row-radius-px;
+                        space-4-px: root.space-4-px;
+                    }
+                }
+            }
+
+            // Placeholder panel body
+            Rectangle {
+                background: canvas-color;
+
+                Text {
+                    text: "Capture panel placeholder — schema panels land in #16";
+                    color: text-secondary-color;
+                    font-family: "Roboto";
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
         }
+    }
 
-        // Placeholder panel body
-        Rectangle {
-            background: #0B0B0D;
-
-            Text {
-                text: "Capture panel placeholder — schema panels land in #16";
-                color: #97969A;
-                font-family: "Roboto";
-                font-size: 14px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
+    // Full-window 9-slice frame — rendered ABOVE canvas so corner gems & inner stroke show
+    Image {
+        source: frame-image;
+        width: 100%;
+        height: 100%;
     }
 }
