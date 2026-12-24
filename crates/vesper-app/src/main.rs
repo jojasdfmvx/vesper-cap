@@ -7,6 +7,7 @@ use slint::fontique_012::fontique;
 use slint::{Model, ModelRc, VecModel};
 use std::error::Error;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
@@ -385,14 +386,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         sync_control_values(&controls_model, &cfg);
     }
 
-    // Set initial preview_enabled from config on the Slint UI
-    {
+    // Determine initial preview_enabled (config value, falling back to panel spec)
+    // and create a shared AtomicBool to gate the preview consumer task.
+    let initial_preview_enabled = {
         let cfg = config_arc.lock().unwrap();
-        if let Some(val) = cfg.get_value("preview_enabled") {
-            let bool_val = val == "true" || val == "1" || val == "on";
-            ui.set_preview_enabled(bool_val);
-        }
-    }
+        cfg.get_value("preview_enabled")
+            .map(|val| val == "true" || val == "1" || val == "on")
+            .unwrap_or(init_spec.show_preview)
+    };
+    ui.set_preview_enabled(initial_preview_enabled);
+    let preview_enabled_flag = Arc::new(AtomicBool::new(initial_preview_enabled));
 
     // Handle tab selection
     {
@@ -431,6 +434,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let panels_arc = panels_arc.clone();
         let controls_model = controls_model.clone();
         let ui_handle_control = ui_handle.clone();
+        let preview_enabled_flag = preview_enabled_flag.clone();
         ui.on_control_changed(move |config_key, value| {
             let key = config_key.as_str();
             let action = value.as_str();
@@ -515,8 +519,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // Update Slint preview_enabled property when the toggle changes
             if key == "preview_enabled" {
+                let bool_val = new_value == "true" || new_value == "1" || new_value == "on";
+                preview_enabled_flag.store(bool_val, Ordering::Relaxed);
                 if let Some(ui) = ui_handle_control.upgrade() {
-                    let bool_val = new_value == "true" || new_value == "1" || new_value == "on";
                     ui.set_preview_enabled(bool_val);
                     if !bool_val {
                         ui.set_preview_image_ready(false);
@@ -585,14 +590,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    // Preview frame consumer task
+    // Preview frame consumer task — gated by the shared AtomicBool so no frames
+    // are pushed while preview is disabled (prevents stale frame on re-enable).
     let mut preview_rx_task = preview_rx;
-    let show_preview_arc = std::sync::Arc::new(std::sync::Mutex::new(init_spec.show_preview));
+    let preview_enabled_consumer = preview_enabled_flag.clone();
     let ui_handle_clone = ui_handle.clone();
     tokio::spawn(async move {
         while let Some(frame) = preview_rx_task.recv().await {
-            let show_preview = *show_preview_arc.lock().unwrap();
-            if !show_preview {
+            if !preview_enabled_consumer.load(Ordering::Relaxed) {
                 continue;
             }
             // Convert PreviewFrame to slint Image via the event loop
