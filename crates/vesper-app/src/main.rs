@@ -385,6 +385,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         sync_control_values(&controls_model, &cfg);
     }
 
+    // Set initial preview_enabled from config on the Slint UI
+    {
+        let cfg = config_arc.lock().unwrap();
+        if let Some(val) = cfg.get_value("preview_enabled") {
+            let bool_val = val == "true" || val == "1" || val == "on";
+            ui.set_preview_enabled(bool_val);
+        }
+    }
+
     // Handle tab selection
     {
         let panels_arc = panels_arc.clone();
@@ -421,6 +430,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let config_path = config_path_arc.clone();
         let panels_arc = panels_arc.clone();
         let controls_model = controls_model.clone();
+        let ui_handle_control = ui_handle.clone();
         ui.on_control_changed(move |config_key, value| {
             let key = config_key.as_str();
             let action = value.as_str();
@@ -503,6 +513,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             // Push updated value back to UI (via shared model)
             set_control_value(&controls_model, key, &new_value);
 
+            // Update Slint preview_enabled property when the toggle changes
+            if key == "preview_enabled" {
+                if let Some(ui) = ui_handle_control.upgrade() {
+                    let bool_val = new_value == "true" || new_value == "1" || new_value == "on";
+                    ui.set_preview_enabled(bool_val);
+                    if !bool_val {
+                        ui.set_preview_image_ready(false);
+                    }
+                }
+            }
+
             tracing::info!(key, action, new_value, "config changed and saved");
         });
     }
@@ -540,6 +561,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 break;
             };
             ui.set_recording(is_recording);
+            ui.set_status(if is_recording {
+                "STATUS: mock recording".into()
+            } else {
+                "STATUS: mock idle".into()
+            });
             let elapsed = if is_recording {
                 recording_start.map(|s| s.elapsed().as_secs()).unwrap_or(0)
             } else {
