@@ -142,20 +142,9 @@ export component AppWindow inherits Window {
                     height: parent.height;
                 }
 
-                Text {
-                    x: space-4-px;
-                    text: "VESPER CAP";
-                    color: text-primary-color;
-                    font-family: "Cinzel";
-                    font-size: 18px;
-                    letter-spacing: 4px;
-                    vertical-alignment: center;
-                }
-
-                // Right-side controls — title on left, right-side nested HorizontalLayout
-                                // with alignment: end so controls don't overflow
-                                HorizontalLayout {
-                                    spacing: 0;
+                // Full-width header layout: title on left, controls on right (nested HorizontalLayout, alignment: end)
+                HorizontalLayout {
+                    spacing: 0;
 
                                     // Title on the left
                                     Text {
@@ -658,15 +647,6 @@ export component AppWindow inherits Window {
                                 visible: show_preview && !root.preview_enabled;
                             }
                             Text {
-                                text: "NO SIGNAL";
-                                color: root.text-disabled-color;
-                                font-family: "Roboto";
-                                font-size: 14px;
-                                letter-spacing: 4px;
-                                horizontal-alignment: center;
-                                visible: show_preview && root.preview_enabled && !root.preview_image_ready;
-                            }
-                            Text {
                                 text: "preview initializing";
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
@@ -676,14 +656,15 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // Mock preview image — inset to fit inside the 9-slice silver border
-                        // Measured from preview-frame.png: top=21px, right=23px, bottom=21px, left=23px
+                        // Mock preview image — inset to fit inside the visible silver border
+                        // Measured: visible silver border inner edge ≈ 9px (silver pixels start at row 9)
+                        // 9-slice corner zones are 21/23 but the visible border is ~9px
                         Image {
                             source: root.preview_image;
-                            x: 23px;
-                            y: 21px;
-                            width: parent.width - 46px;
-                            height: parent.height - 42px;
+                            x: 9px;
+                            y: 9px;
+                            width: parent.width - 18px;
+                            height: parent.height - 18px;
                             visible: show_preview && root.preview_enabled && root.preview_image_ready;
                         }
 
