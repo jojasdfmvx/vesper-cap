@@ -561,15 +561,35 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Preview frame consumer task
     let mut preview_rx_task = preview_rx;
-    let _ui_handle_preview = ui_handle.clone();
     let show_preview_arc = std::sync::Arc::new(std::sync::Mutex::new(init_spec.show_preview));
+    let ui_handle_clone = ui_handle.clone();
     tokio::spawn(async move {
         while let Some(frame) = preview_rx_task.recv().await {
             let show_preview = *show_preview_arc.lock().unwrap();
             if !show_preview {
                 continue;
             }
-            tracing::trace!("received preview frame {}", frame.frame_index);
+            // Convert PreviewFrame to slint Image via the event loop
+            // CRITICAL: Must use upgrade_in_event_loop to safely call UI methods from tokio task
+            // The PreviewFrame data is grayscale (1 byte/pixel); replicate to R,G,B channels
+            let _ = ui_handle_clone.upgrade_in_event_loop(move |ui| {
+                // Inside the event loop, convert the frame and set the image
+                // Build RGB data as interleaved R,G,B triplets from the frame data
+                let mut rgb_triplets: Vec<slint::Rgb8Pixel> = Vec::with_capacity(frame.data.len());
+                for &b in &frame.data {
+                    rgb_triplets.push(slint::Rgb8Pixel::new(b, b, b));
+                }
+                // Create SharedPixelBuffer with the frame dimensions and fill it with the pixel data
+                let mut buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(
+                    frame.width as _,
+                    frame.height as _,
+                );
+                buffer.make_mut_slice().copy_from_slice(&rgb_triplets);
+                let image = slint::Image::from_rgb8(buffer);
+                // Set the preview image on the UI
+                ui.set_preview_image(image);
+                ui.set_preview_image_ready(true);
+            });
         }
     });
 

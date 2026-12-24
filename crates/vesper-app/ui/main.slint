@@ -107,6 +107,7 @@ export component AppWindow inherits Window {
     in property <string> panel-title: "";
     in property <bool> show_preview: false;
     in property <image> preview_image;
+    in property <bool> preview_image_ready: false;
     in property <[PanelControl]> panel-controls: [];
     in property <bool> recording: false;
     in property <string> recording-time: "00:00";
@@ -640,21 +641,25 @@ export component AppWindow inherits Window {
                                 font-size: 14px;
                                 letter-spacing: 4px;
                                 horizontal-alignment: center;
+                                // Hide when preview is on and frames are arriving
+                                visible: show_preview && !root.preview_image_ready;
                             }
                             Text {
-                                text: "mock backend - live preview in #17";
-                        // Mock preview image (visible when show_preview is true)
-                        Image {
-                            source: root.preview_image;
-                            width: 100%;
-                            height: 100%;
-                            visible: show_preview;
-                        }
+                                text: "preview initializing";
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
                                 font-size: 10px;
                                 horizontal-alignment: center;
+                                visible: show_preview && !root.preview_image_ready;
                             }
+                        }
+
+                        // Mock preview image (visible when show_preview is true and frames are ready)
+                        Image {
+                            source: root.preview_image;
+                            width: 100%;
+                            height: 100%;
+                            visible: show_preview && root.preview_image_ready;
                         }
 
                         // 9-slice preview frame ON TOP of inner content
