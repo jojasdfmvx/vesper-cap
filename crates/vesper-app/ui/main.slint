@@ -152,103 +152,124 @@ export component AppWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                // Right-side controls — one HorizontalLayout, no absolute positioning
+                // Right-side controls — title on left, right-side nested HorizontalLayout
+                                // with alignment: end so controls don't overflow
                                 HorizontalLayout {
-                                    x: parent.width - 300px;
-                                    alignment: end;
-                                    spacing: 4px;
+                                    spacing: 0;
 
-                                    // STATUS label
+                                    // Title on the left
                                     Text {
-                                        text: root.status;
-                                        color: root.text-secondary-color;
-                                        font-family: "Roboto";
-                                        font-size: 11px;
-                                        letter-spacing: 2px;
-                                        horizontal-alignment: center;
+                                        text: "VESPER CAP";
+                                        color: text-primary-color;
+                                        font-family: "Cinzel";
+                                        font-size: 18px;
+                                        letter-spacing: 4px;
                                         vertical-alignment: center;
                                     }
 
-                                    // REC badge — visible when recording
-                                    Rectangle {
-                                        visible: root.recording;
-                                        width: 20px;
-                                        height: 20px;
-                                        border-radius: 4px;
-                                        background: root.accent-crimson-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
+                                    // Right-side controls — aligned to end of layout
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: 4px;
+
+                                        // STATUS label
                                         Text {
-                                            text: "REC";
-                                            color: #FFFFFF;
+                                            text: root.status;
+                                            color: root.text-secondary-color;
                                             font-family: "Roboto";
                                             font-size: 11px;
+                                            letter-spacing: 2px;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
                                         }
-                                    }
 
-                                    // Elapsed timer — wide enough for "00:00:00"
-                                    Text {
-                                        text: root.recording-time;
-                                        color: root.text-secondary-color;
-                                        font-family: "Roboto";
-                                        font-size: 12px;
-                                        width: 100px;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
+                                        // REC badge — wide enough for "REC" without clipping
+                                        Rectangle {
+                                            visible: root.recording;
+                                            width: 44px;
+                                            height: 20px;
+                                            border-radius: 4px;
+                                            background: root.accent-crimson-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            Text {
+                                                text: "REC";
+                                                color: #FFFFFF;
+                                                font-family: "Roboto";
+                                                font-size: 11px;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
 
-                                    // Start/Stop Recording button
-                                    Rectangle {
-                                        width: 80px;
-                                        height: 24px;
-                                        border-radius: 4px;
-                                        background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
+                                        // Elapsed timer — wide enough for "00:00:00"
                                         Text {
-                                            text: root.recording ? "STOP" : "START";
+                                            text: root.recording-time;
+                                            color: root.text-secondary-color;
+                                            font-family: "Roboto";
+                                            font-size: 12px;
+                                            width: 100px;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
-                                            color: #FFFFFF;
-                                            font-size: 12px;
                                         }
-                                    }
 
-                                    // Save button
-                                    Rectangle {
-                                        width: 80px;
-                                        height: 24px;
-                                        border-radius: 4px;
-                                        background: root.surface-raised-color;
-                                        border-width: 1px;
-                                        border-color: root.border-subtle-color;
-                                        Text {
-                                            text: "SAVE";
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                            color: #FFFFFF;
-                                            font-size: 12px;
+                                        // Start/Stop Recording button — with TouchArea
+                                        TouchArea {
+                                            clicked => { root.start-recording(); }
+                                            Rectangle {
+                                                width: 80px;
+                                                height: 24px;
+                                                border-radius: 4px;
+                                                background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
+                                                border-width: 1px;
+                                                border-color: root.border-subtle-color;
+                                                Text {
+                                                    text: root.recording ? "STOP" : "START";
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: #FFFFFF;
+                                                    font-size: 12px;
+                                                }
+                                            }
                                         }
-                                    }
 
-                                    // Close button
-                                    Rectangle {
-                                        width: 40px;
-                                        height: 40px;
-                                        background: close-touch.has-hover ? accent-crimson-color : transparent;
-                                        Path {
-                                            width: 12px;
-                                            height: 12px;
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            stroke: close-touch.has-hover ? #FFFFFF : text-primary-color;
-                                            stroke-width: 2px;
-                                            commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                                        // Save button — with TouchArea
+                                        TouchArea {
+                                            clicked => { root.replay-save(); }
+                                            Rectangle {
+                                                width: 80px;
+                                                height: 24px;
+                                                border-radius: 4px;
+                                                background: root.surface-raised-color;
+                                                border-width: 1px;
+                                                border-color: root.border-subtle-color;
+                                                Text {
+                                                    text: "SAVE";
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: #FFFFFF;
+                                                    font-size: 12px;
+                                                }
+                                            }
                                         }
-                                        close-touch := TouchArea {
+
+                                        // Close button
+                                        TouchArea {
                                             clicked => { quit(); }
+                                            Rectangle {
+                                                width: 40px;
+                                                height: 40px;
+                                                background: transparent;
+                                                Path {
+                                                    width: 12px;
+                                                    height: 12px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    stroke: text-primary-color;
+                                                    stroke-width: 2px;
+                                                    commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                                                }
+                                            }
                                         }
                                     }
                                 }
