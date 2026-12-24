@@ -549,6 +549,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if changed.is_err() {
                         break; // state sender dropped
                     }
+                    let mode = state_rx_clone.borrow().mode;
+                    tracing::debug!(?mode, "state transition");
                 }
             }
             let is_recording = matches!(
@@ -562,31 +564,37 @@ fn main() -> Result<(), Box<dyn Error>> {
                 recording_start = None;
             }
             last_recording = is_recording;
-            let Some(ui) = ui_handle_state.upgrade() else {
-                break;
-            };
-            ui.set_recording(is_recording);
-            ui.set_status(if is_recording {
-                "STATUS: mock recording".into()
-            } else {
-                "STATUS: mock idle".into()
-            });
+            // Slint setters can only be called from the UI event-loop thread,
+            // so dispatch them via upgrade_in_event_loop (same pattern as the
+            // preview-frame consumer below). A None result here means the
+            // window was dropped, or the event loop exited: stop watching.
             let elapsed = if is_recording {
                 recording_start.map(|s| s.elapsed().as_secs()).unwrap_or(0)
             } else {
                 0
             };
-            ui.set_recording_time(format_elapsed_hms(elapsed).into());
+            if ui_handle_state
+                .upgrade_in_event_loop(move |ui| {
+                    ui.set_recording(is_recording);
+                    ui.set_status(if is_recording {
+                        "STATUS: mock recording".into()
+                    } else {
+                        "STATUS: mock idle".into()
+                    });
+                    ui.set_recording_time(format_elapsed_hms(elapsed).into());
+                })
+                .is_err()
+            {
+                break; // event loop exited; nothing more to dispatch
+            }
         }
     });
 
     // Event consumer task
     let mut event_rx_task = event_rx;
-    let ui_handle_event = ui_handle.clone();
     tokio::spawn(async move {
         while let Some(event) = event_rx_task.recv().await {
-            tracing::debug!("engine event: {:?}", event);
-            let _ = ui_handle_event.upgrade();
+            tracing::debug!(?event, "engine event");
         }
     });
 
