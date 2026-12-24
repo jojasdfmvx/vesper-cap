@@ -18,6 +18,8 @@ pub enum Command {
         /// Duration of the replay to save in seconds.
         duration_secs: u64,
     },
+    /// Save the current replay buffer.
+    ReplaySave,
     /// Start regular recording mode.
     StartRegularRecording,
     /// Stop regular recording mode.

@@ -162,10 +162,15 @@ impl RecorderBackend for MockBackend {
                     width: PREVIEW_WIDTH,
                     height: PREVIEW_HEIGHT,
                     frame_index,
-                    data: vec![
-                        (frame_index % 256) as u8;
-                        (PREVIEW_WIDTH * PREVIEW_HEIGHT) as usize
-                    ],
+                    data: (0..(PREVIEW_WIDTH * PREVIEW_HEIGHT))
+                        .map(|i| {
+                            let x = i % PREVIEW_WIDTH;
+                            let y = i / PREVIEW_WIDTH;
+                            // Shifting gradient: position-dependent + time-dependent
+                            let val = (frame_index as u32 + x * 3 + y * 7) % 256;
+                            val as u8
+                        })
+                        .collect(),
                 };
                 frame_index += 1;
                 if preview_tx.blocking_send(frame).is_err() {
@@ -319,6 +324,17 @@ async fn handle_command(
                     }),
                 )
             }
+        }
+        Command::ReplaySave => {
+            // Mock replay save: emit ReplaySaved event with a dummy path
+            let dummy_path = format!(
+                "/tmp/vesper_mock_replay_{}.json",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            );
+            (current, Some(EngineEvent::ReplaySaved { path: dummy_path }))
         }
     };
 

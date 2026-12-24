@@ -40,6 +40,7 @@ component TabButton inherits Rectangle {
     border-radius: row-radius-px;
 
     touch := TouchArea {
+        width: 100%; height: 100%;
         enabled: root.enabled-tab;
         clicked => { root.clicked(); }
     }
@@ -106,11 +107,20 @@ export component AppWindow inherits Window {
     // Panel state (set from Rust via generated setters)
     in property <string> panel-title: "";
     in property <bool> show_preview: false;
+    in property <image> preview_image;
+    in property <bool> preview_image_ready: false;
     in property <[PanelControl]> panel-controls: [];
+    in property <bool> recording: false;
+    in property <string> recording-time: "00:00";
+    in property <string> status: "mock idle";
+    in property <bool> preview_enabled: true;
 
     callback quit();
     callback tab-selected(int);
     callback control-changed(string, string);
+    callback start-recording();
+    callback stop-recording();
+    callback replay-save();
     property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
@@ -133,49 +143,135 @@ export component AppWindow inherits Window {
                     height: parent.height;
                 }
 
-                Text {
-                    x: space-4-px;
-                    text: "VESPER CAP";
-                    color: text-primary-color;
-                    font-family: "Cinzel";
-                    font-size: 18px;
-                    letter-spacing: 4px;
-                    vertical-alignment: center;
-                }
+                // Full-width header layout: title on left, controls on right (nested HorizontalLayout, alignment: end)
+                HorizontalLayout {
+                    spacing: 0;
 
-                // Simulated status area
-                Text {
-                    x: parent.width - 210px;
-                    width: 120px;
-                    text: "STATUS: mock idle";
-                    color: text-secondary-color;
-                    font-family: "Roboto";
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
+                                    // Title on the left
+                                    Text {
+                                        text: "VESPER CAP";
+                                        color: text-primary-color;
+                                        font-family: "Cinzel";
+                                        font-size: 18px;
+                                        letter-spacing: 4px;
+                                        vertical-alignment: center;
+                                    }
 
-                // Close button with vector Path icon and hover highlight
-                Rectangle {
-                    x: parent.width - 40px;
-                    width: 40px;
-                    height: 40px;
-                    background: close-touch.has-hover ? accent-crimson-color : transparent;
+                                    // Right-side controls — aligned to end of layout
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: 4px;
 
-                    Path {
-                        width: 12px;
-                        height: 12px;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        stroke: close-touch.has-hover ? #FFFFFF : text-primary-color;
-                        stroke-width: 2px;
-                        commands: "M 0 0 L 12 12 M 12 0 L 0 12";
-                    }
+                                        // STATUS label
+                                        Text {
+                                            text: root.status;
+                                            color: root.text-secondary-color;
+                                            font-family: "Roboto";
+                                            font-size: 11px;
+                                            letter-spacing: 2px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
 
-                    close-touch := TouchArea {
-                        clicked => { quit(); }
-                    }
-                }
+                                        // REC badge — wide enough for "REC" without clipping
+                                        Rectangle {
+                                            visible: root.recording;
+                                            width: 44px;
+                                            height: 20px;
+                                            border-radius: 4px;
+                                            background: root.accent-crimson-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            Text {
+                                                text: "REC";
+                                                color: #FFFFFF;
+                                                font-family: "Roboto";
+                                                font-size: 11px;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        // Elapsed timer — wide enough for "00:00:00"
+                                        Text {
+                                            text: root.recording-time;
+                                            color: root.text-secondary-color;
+                                            font-family: "Roboto";
+                                            font-size: 12px;
+                                            width: 100px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        // Start/Stop Recording button
+                                        Rectangle {
+                                            width: 80px;
+                                            height: 24px;
+                                            border-radius: 4px;
+                                            background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            Text {
+                                                text: root.recording ? "STOP" : "START";
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: #FFFFFF;
+                                                font-size: 12px;
+                                            }
+                                            TouchArea {
+                                                width: 100%; height: 100%;
+                                                clicked => {
+                                                    if (root.recording) {
+                                                        root.stop-recording();
+                                                    } else {
+                                                        root.start-recording();
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Save button
+                                        Rectangle {
+                                            width: 80px;
+                                            height: 24px;
+                                            border-radius: 4px;
+                                            background: root.surface-raised-color;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle-color;
+                                            Text {
+                                                text: "SAVE";
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: #FFFFFF;
+                                                font-size: 12px;
+                                            }
+                                            TouchArea {
+                                                width: 100%; height: 100%;
+                                                clicked => { root.replay-save(); }
+                                            }
+                                        }
+
+                                        // Close button
+                                        Rectangle {
+                                            width: 40px;
+                                            height: 40px;
+                                            background: transparent;
+                                            Path {
+                                                width: 12px;
+                                                height: 12px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                stroke: text-primary-color;
+                                                stroke-width: 2px;
+                                                commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                                            }
+                                            TouchArea {
+                                                width: 100%; height: 100%;
+                                                clicked => { quit(); }
+                                            }
+                                        }
+                                    }
+                                }
             }
 
             // Divider ornament (from skin) — centered with horizontal rules flanking it
@@ -372,6 +468,7 @@ export component AppWindow inherits Window {
                                                 animate x { duration: 100ms; easing: ease; }
                                             }
                                             toggle-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => {
                                                     let new_val = control.value == "true" ? "false" : "true";
                                                     root.control-changed(control.config-key, new_val);
@@ -412,6 +509,7 @@ export component AppWindow inherits Window {
                                             y: 8px;
                                             Text { text: "-"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
                                             minus-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => { root.control-changed(control.config-key, "decrement"); }
                                             }
                                         }
@@ -424,6 +522,7 @@ export component AppWindow inherits Window {
                                             y: 8px;
                                             Text { text: "+"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
                                             plus-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => { root.control-changed(control.config-key, "increment"); }
                                             }
                                         }
@@ -461,6 +560,7 @@ export component AppWindow inherits Window {
                                             y: 8px;
                                             Text { text: "<"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
                                             prev-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => { root.control-changed(control.config-key, "prev"); }
                                             }
                                         }
@@ -473,6 +573,7 @@ export component AppWindow inherits Window {
                                             y: 8px;
                                             Text { text: ">"; horizontal-alignment: center; vertical-alignment: center; color: root.text-primary-color; font-size: 14px; }
                                             next-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => { root.control-changed(control.config-key, "next"); }
                                             }
                                         }
@@ -529,6 +630,7 @@ export component AppWindow inherits Window {
                                                 font-size: 12px;
                                             }
                                             btn-touch := TouchArea {
+                                                width: 100%; height: 100%;
                                                 clicked => { root.control-changed(control.config-key, "clicked"); }
                                             }
                                         }
@@ -552,20 +654,34 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             alignment: center;
                             Text {
-                                text: "NO SIGNAL";
+                                text: "preview disabled (mock)";
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
                                 font-size: 14px;
                                 letter-spacing: 4px;
                                 horizontal-alignment: center;
+                                visible: show_preview && !root.preview_enabled;
                             }
                             Text {
-                                text: "mock backend - live preview in #17";
+                                text: "preview initializing";
                                 color: root.text-disabled-color;
                                 font-family: "Roboto";
                                 font-size: 10px;
                                 horizontal-alignment: center;
+                                visible: show_preview && root.preview_enabled && !root.preview_image_ready;
                             }
+                        }
+
+                        // Mock preview image — inset to fit inside the visible silver border
+                        // Measured: visible silver border inner edge ≈ 9px (silver pixels start at row 9)
+                        // 9-slice corner zones are 21/23 but the visible border is ~9px
+                        Image {
+                            source: root.preview_image;
+                            x: 9px;
+                            y: 9px;
+                            width: parent.width - 18px;
+                            height: parent.height - 18px;
+                            visible: show_preview && root.preview_enabled && root.preview_image_ready;
                         }
 
                         // 9-slice preview frame ON TOP of inner content
