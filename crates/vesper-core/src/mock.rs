@@ -205,7 +205,7 @@ async fn handle_command(
     let current_mode = current.mode;
 
     let (new_state, maybe_event) = match cmd {
-        Command::Start => {
+        Command::StartRegularRecording => {
             if current_mode == SessionMode::Idle || current_mode == SessionMode::Starting {
                 let mut s = current;
                 s.mode = SessionMode::Recording;
@@ -214,8 +214,8 @@ async fn handle_command(
                 (
                     current,
                     Some(EngineEvent::CommandRejected {
-                        command_type: "Start".into(),
-                        reason: format!("cannot start from mode {:?}", current_mode),
+                        command_type: "StartRegularRecording".into(),
+                        reason: format!("cannot start regular recording from mode {:?}", current_mode),
                     }),
                 )
             }
@@ -285,24 +285,6 @@ async fn handle_command(
                     Some(EngineEvent::CommandRejected {
                         command_type: "SaveReplay".into(),
                         reason: format!("cannot save replay from mode {:?}", current_mode),
-                    }),
-                )
-            }
-        }
-        Command::StartRegularRecording => {
-            if current_mode == SessionMode::Idle || current_mode == SessionMode::Starting {
-                let mut s = current;
-                s.mode = SessionMode::Recording;
-                (s, Some(EngineEvent::RecordingStarted))
-            } else {
-                (
-                    current,
-                    Some(EngineEvent::CommandRejected {
-                        command_type: "StartRegularRecording".into(),
-                        reason: format!(
-                            "cannot start regular recording from mode {:?}",
-                            current_mode
-                        ),
                     }),
                 )
             }

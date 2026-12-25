@@ -129,7 +129,6 @@ mod tests {
     #[test]
     fn command_variants_can_be_constructed() {
         let cmds = [
-            Command::Start,
             Command::Stop,
             Command::TogglePause,
             Command::SetPaused(true),
@@ -145,7 +144,7 @@ mod tests {
     #[test]
     fn engine_event_rejection_carries_reason() {
         let event = EngineEvent::CommandRejected {
-            command_type: "Start".into(),
+            command_type: "StartRegularRecording".into(),
             reason: "already recording".into(),
         };
         match event {
@@ -153,7 +152,7 @@ mod tests {
                 command_type,
                 reason,
             } => {
-                assert_eq!(command_type, "Start");
+                assert_eq!(command_type, "StartRegularRecording");
                 assert_eq!(reason, "already recording");
             }
             _ => panic!("expected CommandRejected"),
@@ -179,7 +178,11 @@ mod tests {
     async fn starting_recording_from_starting_state_succeeds() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -195,7 +198,11 @@ mod tests {
     async fn stopping_recording_from_recording_state_succeeds() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -219,7 +226,11 @@ mod tests {
     async fn toggling_pause_from_recording_enters_paused_mode() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -239,7 +250,11 @@ mod tests {
     async fn toggling_pause_twice_returns_to_recording() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -266,7 +281,11 @@ mod tests {
     async fn setting_paused_true_from_recording_enters_paused_mode() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -366,7 +385,11 @@ mod tests {
     async fn starting_second_session_is_rejected() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),
@@ -374,8 +397,12 @@ mod tests {
         )
         .await;
 
-        channels.command_tx.send(Command::Start).await.unwrap();
-        wait_for_rejection(&mut channels.event_rx, "Start").await;
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+        wait_for_rejection(&mut channels.event_rx, "StartRegularRecording").await;
 
         let state = channels.state_rx.borrow().clone();
         assert_eq!(state.mode, SessionMode::Recording);
@@ -421,7 +448,11 @@ mod tests {
     async fn saving_replay_while_recording_is_rejected() {
         let mut channels = start_backend();
 
-        channels.command_tx.send(Command::Start).await.unwrap();
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
         wait_for_event(
             &mut channels.event_rx,
             |e| matches!(e, EngineEvent::RecordingStarted),

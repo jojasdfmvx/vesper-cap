@@ -608,7 +608,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let command_tx_start = command_tx.clone();
     let command_tx_stop = command_tx.clone();
     ui.on_start_recording(move || {
-        if let Err(e) = command_tx_start.try_send(Command::Start) {
+        if let Err(e) = command_tx_start.try_send(Command::StartRegularRecording) {
             tracing::warn!("failed to queue Start command: {e}");
         }
     });
@@ -670,13 +670,12 @@ mod tests {
             wait_for_mode(&backend.state_rx, vesper_core::state::SessionMode::Idle)
                 .await
                 .expect("backend should reach Idle");
-
-            // Send Start and observe Recording.
+            // Send StartRegularRecording and observe Recording.
             backend
                 .command_tx
-                .send(Command::Start)
+                .send(Command::StartRegularRecording)
                 .await
-                .expect("Start command should be accepted");
+                .expect("StartRegularRecording command should be accepted");
             wait_for_mode(
                 &backend.state_rx,
                 vesper_core::state::SessionMode::Recording,
