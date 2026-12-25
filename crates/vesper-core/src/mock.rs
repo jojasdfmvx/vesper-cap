@@ -7,6 +7,7 @@
 use std::thread;
 use std::time::Duration;
 
+use crate::VesperError;
 use tokio::sync::{mpsc, watch};
 
 use crate::config::DropdownOption;
@@ -327,5 +328,124 @@ async fn handle_command(
 
     if let Some(event) = maybe_event {
         let _ = event_tx.send(event).await;
+    }
+}
+
+/// Binary discovery: search PATH for `gpu-screen-recorder`.
+fn discover_gsr_binary() -> Result<std::path::PathBuf, VesperError> {
+    let gsr_path = std::env::var("PATH")
+        .map_err(|_| VesperError::EngineError(
+            "gpu-screen-recorder binary not found in PATH. Install gpu-screen-recorder or use --backend=mock".into(),
+        ))?;
+
+    for dir in gsr_path.split(":") {
+        let full_path = std::path::Path::new(dir).join("gpu-screen-recorder");
+        if full_path.exists() && full_path.is_file() {
+            return Ok(full_path.canonicalize().unwrap_or(full_path));
+        }
+    }
+    Err(VesperError::EngineError(
+        "gpu-screen-recorder binary not found in PATH. Install gpu-screen-recorder or use --backend=mock".into(),
+    ))
+}
+
+/// A real `gpu-screen-recorder` CLI backend implementing `RecorderBackend`.
+pub struct GsrCliBackend;
+
+impl RecorderBackend for GsrCliBackend {
+    fn start(self) -> BackendChannels {
+        // 1. Create communication channels first
+        let (command_tx, command_rx) = mpsc::channel(32);
+        let (state_tx, state_rx) = watch::channel(AppState::new());
+        let (event_tx, event_rx) = mpsc::channel(32);
+
+        // 2. Binary discovery first
+        let binary_path = match discover_gsr_binary() {
+            Ok(path) => path,
+            Err(e) => {
+                // Signal engine exit on binary not found
+                let _ = event_tx.send(EngineEvent::EngineExited);
+                let (state_tx, state_rx) = watch::channel(AppState {
+                    mode: SessionMode::Idle,
+                    last_error: Some(e.to_string()),
+                    ..Default::default()
+                });
+                let runner = BackendRunner {
+                    command_rx,
+                    state_tx,
+                    event_tx,
+                };
+                return BackendChannels {
+                    command_tx,
+                    state_rx,
+                    event_rx,
+                    preview_rx: mpsc::channel(4).1,
+                    runner,
+                };
+            }
+        };
+
+        // 3. Spawn the subprocess
+        let mut child = match tokio::process::Command::new(&binary_path)
+            .args(&[
+                "-w",
+                "focused",
+                "-s",
+                "1920x1080",
+                "-f",
+                "30",
+                "-o",
+                "/tmp/vesper.mkv",
+            ])
+            .stderr(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                let runner = BackendRunner {
+                    command_rx,
+                    state_tx,
+                    event_tx,
+                };
+                return BackendChannels {
+                    command_tx,
+                    state_rx,
+                    event_rx,
+                    preview_rx: mpsc::channel(4).1,
+                    runner,
+                };
+            }
+        };
+
+        // 4. Spawn subprocess manager task (detached)
+        let state_tx_clone = state_tx.clone();
+        let event_tx_clone = event_tx.clone();
+        tokio::spawn(async move {
+            // Wait for the child process to exit
+            let _ = child.wait().await;
+            // Notify state transition to Idle
+            let _ = state_tx_clone.send(AppState {
+                mode: SessionMode::Idle,
+                ..Default::default()
+            });
+            // Signal engine exit
+            let _ = event_tx_clone.send(EngineEvent::EngineExited).await;
+        });
+
+        // 5. Create the command processing runner
+        let runner = BackendRunner {
+            command_rx,
+            state_tx,
+            event_tx,
+        };
+
+        BackendChannels {
+            command_tx,
+            state_rx,
+            event_rx,
+            preview_rx: mpsc::channel(4).1,
+            runner,
+        }
     }
 }
