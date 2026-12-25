@@ -215,7 +215,10 @@ async fn handle_command(
                     current,
                     Some(EngineEvent::CommandRejected {
                         command_type: "StartRegularRecording".into(),
-                        reason: format!("cannot start regular recording from mode {:?}", current_mode),
+                        reason: format!(
+                            "cannot start regular recording from mode {:?}",
+                            current_mode
+                        ),
                     }),
                 )
             }
