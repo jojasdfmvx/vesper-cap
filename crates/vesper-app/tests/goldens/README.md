@@ -23,10 +23,20 @@ job. No new CI job is needed.
 
 - **Compare** (default): `cargo test --test goldens` — renders both panels,
   compares against the committed PNGs, fails if ≥ 0.5 % of pixels differ.
-  On failure a diff image is written to `/tmp/vesper-golden-diff-<panel>.png`
-  and a summary (mismatch %, paths) is printed.
+  On failure an actual-render and a diff image are written to this directory
+  as `<panel>-idle-actual.png` and `<panel>-idle-diff.png`, and a summary
+  (mismatch %, paths) is printed. The CI `test` job uploads these files as
+  the `golden-diffs` artifact when the job fails.
 - **Regenerate**: `UPDATE_GOLDENS=1 cargo test --test goldens` — renders both
   panels and overwrites the PNGs in this directory.
+
+## Determinism
+
+The test registers the bundled Cinzel/Roboto fonts via
+`vesper_app::fonts::register_bundled_fonts()` with system-font fallback
+disabled, so text rendering is identical on any host (dev machine or
+CI) and does not depend on installed system fonts. Tab selection uses the
+`selected-tab` property directly, not synthetic pointer events.
 
 ## Updating goldens
 

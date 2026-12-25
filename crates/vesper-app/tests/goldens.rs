@@ -12,9 +12,11 @@
 //! - `i_slint_backend_testing::TestingBackend` + `TestingBackendOptions`
 //!   with `renderer_name: Some("software")` to embed the software rasterizer.
 //! - `Component::window().take_snapshot()` → `SharedPixelBuffer<Rgba8Pixel>`.
-//! - `i_slint_backend_testing::send_mouse_click` (behind `internal` feature)
-//!   to click the tab button, since `selected-tab` is a private property
-//!   on `AppWindow` and cannot be set directly from Rust.
+//! - `vesper_app::fonts::register_bundled_fonts()` so text renders with the
+//!   bundled Cinzel/Roboto fonts deterministically on every platform
+//!   (no system-font fallback).
+//! - Tab selection via `AppWindow::set_selected_tab` (in-out property) — no
+//!   synthetic pointer events, no hardcoded coordinates.
 
 slint::include_modules!();
 
@@ -27,6 +29,16 @@ const GOLDENS_DIR: &str = "tests/goldens";
 /// Mismatch threshold: < 0.5% pixel mismatch passes; >= 0.5% fails.
 const THRESHOLD: f64 = 0.5;
 
+/// Minimum expected pixel difference between the two idle goldens.
+///
+/// The capture and audio idle screens differ at least in the tab-bar
+/// highlight (two ~100×56 px buttons plus their labels), which is well over
+/// 1% of the 800×600 frame. If the rendered pair ever collapses to ≤ 1%,
+/// tab selection has stopped affecting the UI (stale click coordinates,
+/// property no longer wired, …) and the "audio" golden is just a copy of
+/// the "capture" one.
+const MIN_CROSS_PANEL_DIFF: f64 = 0.01;
+
 /// One-time platform initializer — the Slint platform is process-global.
 static INIT: Once = Once::new();
 
@@ -35,8 +47,14 @@ static INIT: Once = Once::new();
 /// Uses `TestingBackendOptions { mock_time: true, threading: true,
 /// renderer_name: Some("software") }` so the embedded software rasterizer
 /// renders deterministically without X11/Wayland.
+///
+/// Also registers the bundled fonts *before* any window is created, so text
+/// rendering does not depend on the host machine's system font collection.
 fn ensure_init() {
     INIT.call_once(|| {
+        vesper_app::fonts::register_bundled_fonts()
+            .expect("failed to register bundled fonts for golden tests");
+
         slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
             i_slint_backend_testing::TestingBackendOptions {
                 mock_time: true,
@@ -73,8 +91,7 @@ fn update_mode() -> bool {
 /// The state watcher (in `main.rs`) does not run in a headless test, so
 /// every property must be set here to match the running app's idle state.
 ///
-/// `tab_index` is handled separately via `select_tab` because `selected-tab`
-/// is a private property on `AppWindow` and cannot be set from Rust.
+/// `tab_index` is handled separately via `select_tab`.
 fn set_idle_state(ui: &AppWindow) {
     ui.set_recording(false);
     ui.set_status(SharedString::from("STATUS: mock idle"));
@@ -88,33 +105,15 @@ fn set_idle_state(ui: &AppWindow) {
     ui.set_show_preview(true);
 }
 
-/// Select the tab by simulating a mouse click on the tab button.
+/// Deterministically select the tab.
 ///
-/// `selected-tab` is a private property on `AppWindow` (no public setter is
-/// generated), so the only way to change it from Rust is to trigger the
-/// `clicked` handler on the `TabButton`'s `TouchArea`.
-///
-/// Tab 0 (CAPTURE) is the default — no action needed.
-/// Tab 1 (AUDIO) is at approximately (219, 100) in window coordinates.
-fn select_tab(ui: &AppWindow, tab_index: u32) {
-    if tab_index == 0 {
-        return; // default is already tab 0
-    }
-    let (x, y) = match tab_index {
-        1 => (219.0f32, 100.0f32),
-        _ => return,
-    };
-    let pos = slint::LogicalPosition::new(x, y);
-    let window = ui.window();
-    window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: pos });
-    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
-        position: pos,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
-        position: pos,
-        button: slint::platform::PointerEventButton::Left,
-    });
+/// `selected-tab` is an `in-out` property on `AppWindow`, so Rust code can
+/// set it directly — no synthetic pointer events and no hardcoded button
+/// coordinates. The running app additionally fires the `tab-selected`
+/// callback on click; in the golden test the panel content is empty, so
+/// only the tab-bar highlight is relevant to the snapshot.
+fn select_tab(ui: &AppWindow, tab_index: i32) {
+    ui.set_selected_tab(tab_index);
 }
 
 /// Extract raw RGBA8 bytes from a Slint `SharedPixelBuffer`.
@@ -184,11 +183,12 @@ fn pixel_mismatch(a: &[u8], b: &[u8]) -> (f64, Vec<u8>) {
     (mismatch_count as f64 / num_pixels.max(1) as f64, diff_image)
 }
 
-/// Run one golden test: render, compare or write golden, and return Ok/Err.
+/// Run one golden test: render the panel, compare or write the golden, and
+/// return the rendered pixels (so callers can run cross-panel checks).
 fn run_golden_panel(
     panel: &str,
-    tab_index: u32,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    tab_index: i32,
+) -> Result<(u32, u32, Vec<u8>), Box<dyn std::error::Error + Send + Sync>> {
     ensure_init();
 
     let ui = AppWindow::new()?;
@@ -216,7 +216,7 @@ fn run_golden_panel(
             "[UPDATE_GOLDENS] wrote {panel} golden: {width} x {height} px, {} bytes",
             rgba.len()
         );
-        return Ok(());
+        return Ok((width, height, rgba));
     }
 
     // Compare mode:
@@ -267,7 +267,7 @@ fn run_golden_panel(
     }
 
     eprintln!("[{panel} PASS] mismatch: {pct:.4}% (threshold {THRESHOLD}%), {width}x{height} px");
-    Ok(())
+    Ok((width, height, rgba))
 }
 
 /// Run all golden tests in a single `#[test]` so they share the same thread
@@ -278,11 +278,34 @@ fn all_goldens() {
 
     let mut failures: Vec<String> = Vec::new();
 
-    if let Err(e) = run_golden_panel("capture", 0) {
-        failures.push(format!("capture: {e}"));
-    }
-    if let Err(e) = run_golden_panel("audio", 1) {
-        failures.push(format!("audio: {e}"));
+    let capture = match run_golden_panel("capture", 0) {
+        Ok(data) => Some(data),
+        Err(e) => {
+            failures.push(format!("capture: {e}"));
+            None
+        }
+    };
+    let audio = match run_golden_panel("audio", 1) {
+        Ok(data) => Some(data),
+        Err(e) => {
+            failures.push(format!("audio: {e}"));
+            None
+        }
+    };
+
+    // Cross-panel sanity check: the two idle screens must differ by more than
+    // MIN_CROSS_PANEL_DIFF (1%) of pixels, driven by the tab-bar highlight.
+    // A nearly-identical pair means tab selection stopped changing the UI —
+    // the "audio" golden would just be a copy of the "capture" one.
+    if let (Some((_, _, cap_px)), Some((_, _, aud_px))) = (&capture, &audio) {
+        let (frac, _) = pixel_mismatch(cap_px, aud_px);
+        if frac <= MIN_CROSS_PANEL_DIFF {
+            failures.push(format!(
+                "cross-panel: capture and audio renders differ by only {frac:.2}% of pixels; \
+                 expected > {MIN_CROSS_PANEL_DIFF:.0}% — tab selection (set_selected_tab) \
+                 likely had no effect"
+            ));
+        }
     }
 
     if !failures.is_empty() {
