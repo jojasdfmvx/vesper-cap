@@ -5,8 +5,6 @@
 /// These are sent over a Tokio mpsc channel to the backend.
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// Start a recording session.
-    Start,
     /// Stop the current recording session.
     Stop,
     /// Toggle the pause state.
