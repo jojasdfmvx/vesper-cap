@@ -364,7 +364,7 @@ impl RecorderBackend for GsrCliBackend {
             Ok(path) => path,
             Err(e) => {
                 // Signal engine exit on binary not found
-                let _ = event_tx.send(EngineEvent::EngineExited);
+                let _ = event_tx.try_send(EngineEvent::EngineExited);
                 let (state_tx, state_rx) = watch::channel(AppState {
                     mode: SessionMode::Idle,
                     last_error: Some(e.to_string()),
@@ -387,7 +387,7 @@ impl RecorderBackend for GsrCliBackend {
 
         // 3. Spawn the subprocess
         let mut child = match tokio::process::Command::new(&binary_path)
-            .args(&[
+            .args([
                 "-w",
                 "focused",
                 "-s",
@@ -402,7 +402,7 @@ impl RecorderBackend for GsrCliBackend {
             .spawn()
         {
             Ok(c) => c,
-            Err(e) => {
+            Err(_e) => {
                 let runner = BackendRunner {
                     command_rx,
                     state_tx,
