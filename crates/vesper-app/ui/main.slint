@@ -203,6 +203,7 @@ export component AppWindow inherits Window {
                                             vertical-alignment: center;
                                         }
 
+<<<<<<< Updated upstream
                                         // Start/Stop Recording button
                                         Rectangle {
                                             width: 80px;
@@ -226,10 +227,29 @@ export component AppWindow inherits Window {
                                                     } else {
                                                         root.start-recording();
                                                     }
+=======
+                                        // Start/Stop Recording button — with TouchArea
+                                        TouchArea {
+                                            clicked => { root.start-recording(); }
+                                            Rectangle {
+                                                width: 80px;
+                                                height: 24px;
+                                                border-radius: 4px;
+                                                background: root.recording ? root.accent-crimson-color : root.surface-raised-color;
+                                                border-width: 1px;
+                                                border-color: root.border-subtle-color;
+                                                Text {
+                                                    text: root.recording ? "STOP" : "START";
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: #FFFFFF;
+                                                    font-size: 12px;
+>>>>>>> Stashed changes
                                                 }
                                             }
                                         }
 
+<<<<<<< Updated upstream
                                         // Save button — deferred to v0.3
                                         Rectangle {
                                             width: 80px;
@@ -249,10 +269,30 @@ export component AppWindow inherits Window {
                                                 width: 100%; height: 100%;
                                                 enabled: false;
                                                 clicked => {}
+=======
+                                        // Save button — with TouchArea
+                                        TouchArea {
+                                            clicked => { root.replay-save(); }
+                                            Rectangle {
+                                                width: 80px;
+                                                height: 24px;
+                                                border-radius: 4px;
+                                                background: root.surface-raised-color;
+                                                border-width: 1px;
+                                                border-color: root.border-subtle-color;
+                                                Text {
+                                                    text: "SAVE";
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: #FFFFFF;
+                                                    font-size: 12px;
+                                                }
+>>>>>>> Stashed changes
                                             }
                                         }
 
                                         // Close button
+<<<<<<< Updated upstream
                                         Rectangle {
                                             width: 40px;
                                             height: 40px;
@@ -269,6 +309,23 @@ export component AppWindow inherits Window {
                                             TouchArea {
                                                 width: 100%; height: 100%;
                                                 clicked => { quit(); }
+=======
+                                        TouchArea {
+                                            clicked => { quit(); }
+                                            Rectangle {
+                                                width: 40px;
+                                                height: 40px;
+                                                background: transparent;
+                                                Path {
+                                                    width: 12px;
+                                                    height: 12px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    stroke: text-primary-color;
+                                                    stroke-width: 2px;
+                                                    commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                                                }
+>>>>>>> Stashed changes
                                             }
                                         }
                                     }
