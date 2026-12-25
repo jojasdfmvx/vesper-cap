@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-slint = { version = "=1.19.1", features = ["backend-winit-wayland", "renderer-winit-femtovg", "unstable-winit-030", "unstable-fontique-012", "renderer-software", "system-testing"] }
+slint = { version = "=1.19.1", features = ["backend-winit-wayland", "renderer-winit-femtovg", "unstable-winit-030", "unstable-fontique-012"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 toml = "0.8"
@@ -22,3 +22,11 @@ slint-build = "=1.19.1"
 tempfile = "3"
 png = "0.18"
 i-slint-backend-testing = { version = "=1.19.1" }
+
+[features]
+testing = ["slint/system-testing", "slint/renderer-software"]
+
+[[test]]
+name = "goldens"
+path = "tests/goldens.rs"
+required-features = ["testing"]

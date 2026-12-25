@@ -1,5 +1,9 @@
 //! Per-panel visual golden tests (M6 — headless renderer-software CI check).
 //!
+//! Requires the `testing` cargo feature (`cargo test --features testing`);
+//! the test target is skipped otherwise via `required-features` in
+//! `Cargo.toml`, reinforced by this `cfg` attribute.
+//!
 //! Two goldens: CAPTURE (idle, tab 0) and AUDIO (idle, tab 1).
 //!
 //! UPDATE: `UPDATE_GOLDENS=1 cargo test --test goldens`
@@ -17,6 +21,7 @@
 //!   (no system-font fallback).
 //! - Tab selection via `AppWindow::set_selected_tab` (in-out property) — no
 //!   synthetic pointer events, no hardcoded coordinates.
+#![cfg(feature = "testing")]
 
 slint::include_modules!();
 
