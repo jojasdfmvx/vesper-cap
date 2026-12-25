@@ -121,7 +121,7 @@ export component AppWindow inherits Window {
     callback start-recording();
     callback stop-recording();
     callback replay-save();
-    property <int> selected-tab: 0;
+    in-out property <int> selected-tab: 0;
 
     // Inner canvas inset by frame slices
     Rectangle {

@@ -3,7 +3,6 @@ slint::include_modules!();
 mod skin;
 
 use skin::{load_skin, parse_hex_color};
-use slint::fontique_012::fontique;
 use slint::{Model, ModelRc, VecModel};
 use std::error::Error;
 use std::rc::Rc;
@@ -214,36 +213,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         tracing::warn!("{}", diagnostic);
     }
 
-    // Register custom fonts via fontique shared collection (bundled Cinzel/Roboto from assets/fonts/)
-    let mut collection = fontique::Collection::new(fontique::CollectionOptions {
-        system_fonts: false,
-        ..Default::default()
-    });
-
-    let cinzel_data = std::fs::read("assets/fonts/Cinzel[wght].ttf")?;
-    collection.register_fonts(fontique::Blob::new(Arc::new(cinzel_data)), None);
-
-    let roboto_regular_data = std::fs::read("assets/fonts/Roboto-Regular.ttf")?;
-    collection.register_fonts(
-        fontique::Blob::new(Arc::new(roboto_regular_data.clone())),
-        None,
-    );
-
-    let roboto_bold_data = std::fs::read("assets/fonts/Roboto-Bold.ttf")?;
-    collection.register_fonts(fontique::Blob::new(Arc::new(roboto_bold_data)), None);
-
-    let roboto_families: Vec<_> = collection
-        .register_fonts(fontique::Blob::new(Arc::new(roboto_regular_data)), None)
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-    collection.set_generic_families(
-        fontique::GenericFamily::SansSerif,
-        roboto_families.clone().into_iter(),
-    );
-    collection.set_generic_families(fontique::GenericFamily::Serif, roboto_families.into_iter());
-
-    slint::fontique_012::set_shared_collection(collection)?;
+    // Register bundled fonts via the fontique shared collection (assets/fonts/)
+    vesper_app::fonts::register_bundled_fonts()?;
 
     // Build panel registry — sorted by order, resolved against MockBackend
     let mock = MockBackend::new();

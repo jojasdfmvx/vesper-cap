@@ -56,6 +56,16 @@ jobs:
       - name: Run tests
         run: cargo test --all-targets
 
+      - name: Upload golden diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diffs
+          path: |
+            crates/vesper-app/tests/goldens/*-actual.png
+            crates/vesper-app/tests/goldens/*-diff.png
+          retention-days: 7
+
   build:
     runs-on: ubuntu-latest
     steps:
