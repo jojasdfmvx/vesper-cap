@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-slint = { version = "=1.19.1", features = ["backend-winit-wayland", "renderer-winit-femtovg", "unstable-winit-030", "unstable-fontique-012"] }
+slint = { version = "=1.19.1", features = ["backend-winit-wayland", "renderer-winit-femtovg", "unstable-winit-030", "unstable-fontique-012", "renderer-software", "system-testing"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 toml = "0.8"
@@ -20,3 +20,5 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 tempfile = "3"
+png = "0.18"
+i-slint-backend-testing = { version = "=1.19.1" }
