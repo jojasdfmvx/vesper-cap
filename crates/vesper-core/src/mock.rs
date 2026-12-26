@@ -53,9 +53,9 @@ pub struct BackendChannels {
 ///
 /// Call `runner.run()` inside a tokio task to start processing.
 pub struct BackendRunner {
-    command_rx: mpsc::Receiver<Command>,
-    state_tx: watch::Sender<AppState>,
-    event_tx: mpsc::Sender<EngineEvent>,
+    pub command_rx: mpsc::Receiver<Command>,
+    pub state_tx: watch::Sender<AppState>,
+    pub event_tx: mpsc::Sender<EngineEvent>,
 }
 
 impl BackendRunner {
