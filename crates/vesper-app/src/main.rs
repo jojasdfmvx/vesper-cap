@@ -36,12 +36,8 @@ impl PanelSpec {
             if let vesper_core::ControlKind::Dropdown(DropdownSource::Dynamic { source }) =
                 &control.kind
             {
-                let options = match source.as_str() {
-                    "monitors" => options.monitors.clone(),
-                    "audio_devices" => options.audio_devices.clone(),
-                    _ => Vec::new(),
-                };
-                control.kind = vesper_core::ControlKind::Dropdown(DropdownSource::Static(options));
+                let resolved = options.options_for(source);
+                control.kind = vesper_core::ControlKind::Dropdown(DropdownSource::Static(resolved));
             }
         }
         Self {
@@ -218,11 +214,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     vesper_app::fonts::register_bundled_fonts()?;
 
     // Build panel registry — sorted by order, dropdown sources resolved
-    // against live device enumeration (falling back to the mock backend's
-    // seeded lists when gsr/pactl discover nothing).
+    // against live device enumeration. When gsr/pactl discover nothing at
+    // all the mock backend's seeded lists are used; any single empty list
+    // is filled with a safe default entry (see `DeviceOptions::assemble`).
     let mock = MockBackend::new();
-    let device_options =
-        DeviceOptions::enumerate_on_system().unwrap_or_else(|| DeviceOptions::from(&mock));
+    // `enumerate_on_system` bounds every subprocess by its internal
+    // timeout, so a hung gsr/pactl cannot block startup. `rt` is a
+    // multi-thread runtime entered above; `block_on` on the main thread
+    // (outside any async context) is legal here.
+    let device_options = rt
+        .block_on(DeviceOptions::enumerate_on_system())
+        .unwrap_or_else(|| DeviceOptions::from(&mock));
     tracing::info!(
         monitors = device_options.monitors.len(),
         audio_devices = device_options.audio_devices.len(),
