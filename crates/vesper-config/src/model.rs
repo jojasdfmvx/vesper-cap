@@ -47,6 +47,26 @@ impl Default for AudioConfig {
     }
 }
 
+/// Output recording settings.
+///
+/// v0.1: output directory and container format.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutputConfig {
+    /// Output directory (empty = default Videos dir).
+    pub dir: String,
+    /// Container format, "mkv" or "mp4".
+    pub container: String,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            dir: String::new(),
+            container: "mkv".to_string(),
+        }
+    }
+}
+
 /// The full user-facing configuration for v0.1.
 ///
 /// This is the domain side of the config boundary: validated, non-serializable
@@ -57,6 +77,7 @@ pub struct VesperConfig {
     pub recording: RecordingConfig,
     /// Audio capture settings.
     pub audio: AudioConfig,
+    pub output: OutputConfig,
 }
 
 // Removing the manual Default impl.
@@ -82,6 +103,24 @@ impl VesperConfig {
                 message: "microphone must be a non-empty device identifier".to_string(),
             });
         }
+        if self.output.container != "mkv" && self.output.container != "mp4" {
+            return Err(ConfigError::Validation {
+                key: "output.container".to_string(),
+                message: format!(
+                    "container must be 'mkv' or 'mp4', found '{}'",
+                    self.output.container
+                ),
+            });
+        }
+        if !self.output.dir.is_empty() && !std::path::Path::new(&self.output.dir).is_absolute() {
+            return Err(ConfigError::Validation {
+                key: "output.dir".to_string(),
+                message: format!(
+                    "output dir must be an absolute path, found '{}'",
+                    self.output.dir
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -103,6 +142,9 @@ pub struct ConfigFile {
     /// Audio settings.
     #[serde(default)]
     pub audio: AudioFile,
+    /// Output recording settings.
+    #[serde(default)]
+    pub output: OutputFile,
 }
 
 /// Capture settings as stored in the TOML file.
@@ -152,6 +194,7 @@ impl ConfigFile {
                 microphone_enabled: default_microphone_enabled(),
                 microphone: default_microphone(),
             },
+            output: OutputFile::default(),
         }
     }
 
@@ -170,6 +213,10 @@ impl ConfigFile {
                 pc_audio: config.audio.pc_audio,
                 microphone_enabled: config.audio.microphone_enabled,
                 microphone: config.audio.microphone.clone(),
+            },
+            output: OutputFile {
+                dir: config.output.dir.clone(),
+                container: config.output.container.clone(),
             },
         }
     }
@@ -192,6 +239,10 @@ impl ConfigFile {
                 pc_audio: self.audio.pc_audio,
                 microphone_enabled: self.audio.microphone_enabled,
                 microphone: self.audio.microphone,
+            },
+            output: OutputConfig {
+                dir: self.output.dir,
+                container: self.output.container,
             },
         }
     }
@@ -234,7 +285,28 @@ impl Default for AudioFile {
     }
 }
 
-/// Format a human-readable string for a [`VesperConfig`] (used in tests/logs).
+/// Audio settings as stored in the TOML file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputFile {
+    /// Output directory (empty = default Videos dir).
+    #[serde(default)]
+    pub dir: String,
+    /// Container format, "mkv" or "mp4".
+    #[serde(default = "default_output_container")]
+    pub container: String,
+}
+
+impl Default for OutputFile {
+    fn default() -> Self {
+        Self {
+            dir: String::new(),
+            container: default_output_container(),
+        }
+    }
+}
+
+// ── Serde default values ──────── string for a [`VesperConfig`] (used in tests/logs).
 impl fmt::Display for VesperConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -270,6 +342,10 @@ fn default_preview_enabled() -> bool {
 
 fn default_pc_audio() -> bool {
     true
+}
+
+fn default_output_container() -> String {
+    "mkv".to_string()
 }
 
 fn default_microphone_enabled() -> bool {
