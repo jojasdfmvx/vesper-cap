@@ -13,6 +13,7 @@
 //! - Preview frames are never on the state bus (in-memory mock only)
 
 pub mod config;
+pub mod devices;
 pub mod error;
 pub mod event;
 pub mod gsr;
@@ -25,6 +26,7 @@ pub mod state;
 pub use config::{
     Control, ControlKind, DropdownOption, DropdownSource, RecordingConfig, ValidationResult,
 };
+pub use devices::DeviceOptions;
 pub use error::VesperError;
 pub use event::{Command, EngineEvent};
 pub use mock::{BackendChannels, BackendRunner, MockBackend, PreviewFrame, RecorderBackend};

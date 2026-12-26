@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-tokio = { version = "1", features = ["sync", "process", "io-util", "rt"] }
+tokio = { version = "1", features = ["sync", "process", "io-util", "rt", "time"] }
 thiserror = "1"
 chrono = "0.4"
 
