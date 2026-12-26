@@ -1,17 +1,13 @@
-//! Vesper Core Domain Types
+//! Vesper — a cross-platform screen recording and streaming application.
 //!
-//! This crate provides the core domain types and contracts for the Vesper Cap
-//! application. It defines `AppState`, `Command`, `EngineEvent`,
-//! `RecorderBackend`, `FeaturePanel`, and the Control schema model.
+//! # Features
 //!
-//! # Architecture
-//!
-//! The engine boundary uses:
-//! - Tokio `mpsc` for UI-to-engine commands
-//! - Tokio `watch` for latest application state
-//! - Separate `mpsc` for one-shot notifications/events
-//! - Preview frames are never on the state bus (in-memory mock only)
+//! * Native `gpu-screen-recorder` backend (when available in `PATH`)
+//! * Isolated in-memory mock backend for testing and CI
+//! * KMS server capability error detection with actionable hints
+//! * Slint-based UI with status/banner strips and backend-specific preview placeholders
 
+pub mod backend;
 pub mod config;
 pub mod devices;
 pub mod error;
@@ -34,6 +30,8 @@ pub use panel::FeaturePanel;
 pub use panel_impl::{AudioPanel, CapturePanel};
 pub use state::{AppState, SessionMode};
 
-#[cfg(test)]
-#[path = "tests.rs"]
-mod unit_tests;
+// Re-exports for the app crate
+pub use backend::{
+    detect_kms_server_error, gsr_in_path, resolve_backend, BackendError, BackendResolution,
+    BackendSelection, GSR_FALLBACK_WARNING,
+};

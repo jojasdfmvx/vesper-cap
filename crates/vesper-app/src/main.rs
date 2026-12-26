@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
 use vesper_core::{
-    AudioPanel, CapturePanel, Command, DeviceOptions, DropdownSource, EngineEvent, FeaturePanel,
-    MockBackend, RecorderBackend,
+    resolve_backend, AudioPanel, BackendSelection, CapturePanel, Command, DeviceOptions,
+    DropdownSource, EngineEvent, FeaturePanel, MockBackend, RecorderBackend,
 };
 
 /// A fully resolved, renderable panel specification.
@@ -166,6 +166,36 @@ fn spawn_backend_tasks(backend: MockBackend) -> BackendHandles {
     }
 }
 
+/// Spawn the native `GsrCliBackend` and return its channel handles.
+fn spawn_gsr_backend_tasks(backend: vesper_core::gsr::GsrCliBackend) -> BackendHandles {
+    let channels = backend.start();
+    tokio::spawn(channels.runner.run());
+    BackendHandles {
+        command_tx: channels.command_tx,
+        state_rx: channels.state_rx,
+        event_rx: channels.event_rx,
+        preview_rx: channels.preview_rx,
+    }
+}
+
+/// Parse the `--backend` CLI argument from the raw args list.
+///
+/// Handles both `--backend=gsr` and `--backend gsr` forms. Returns the
+/// value string, or `None` if not present.
+fn parse_backend_arg(args: &[String]) -> Option<String> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--backend" {
+            // Space-separated form: next arg is the value.
+            return iter.next().cloned();
+        } else if let Some(stripped) = arg.strip_prefix("--backend=") {
+            // Equals-sign form.
+            return Some(stripped.to_string());
+        }
+    }
+    None
+}
+
 /// Format elapsed seconds as `HH:MM:SS` with leading zeros (idle: `00:00:00`).
 fn format_elapsed_hms(secs: u64) -> String {
     format!(
@@ -240,14 +270,49 @@ fn main() -> Result<(), Box<dyn Error>> {
             .collect()
     };
 
-    // Wire the mock backend: channels + runner/preview tasks (needs the
-    // entered runtime context created above).
+    // --- Backend selection: CLI arg > VESPER_BACKEND env > default ----------
+    // Parse --backend=gsr|mock (and the space form --backend gsr|mock).
+    let cli_arg = parse_backend_arg(&std::env::args().collect::<Vec<_>>());
+    // Read VESPER_BACKEND environment variable, if set.
+    let env_var = std::env::var("VESPER_BACKEND").ok();
+    // Check whether the native gpu-screen-recorder binary is in PATH.
+    let gsr_available = vesper_core::gsr_in_path();
+
+    // Resolve the backend: CLI > env > default (gsr when found in PATH,
+    // otherwise mock + warning). Explicit gsr when unavailable or an
+    // invalid value => error + non-zero exit (no silent fallback).
+    let resolution = match resolve_backend(cli_arg.as_deref(), env_var.as_deref(), gsr_available) {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("vesper-cap: backend selection error: {e}");
+            std::process::exit(1);
+        }
+    };
+    tracing::info!(
+        selection = ?resolution.selection,
+        warning = ?resolution.warning,
+        "backend resolved"
+    );
+
+    // Backend handles depend on the selection. The default fallback to mock
+    // (no explicit selection, native gsr absent) logs the warning so the
+    // user sees it in the terminal before the window opens.
     let BackendHandles {
         command_tx,
         state_rx,
         event_rx,
         preview_rx,
-    } = spawn_backend_tasks(mock);
+    } = match resolution.selection {
+        BackendSelection::Mock => {
+            if let Some(warning) = resolution.warning {
+                tracing::warn!("{warning}");
+            }
+            spawn_backend_tasks(mock)
+        }
+        BackendSelection::Gsr => spawn_gsr_backend_tasks(vesper_core::gsr::GsrCliBackend::new()),
+    };
+    // Re-bind mock (if unused above) so it can be dropped cleanly.
+    let _ = mock;
 
     let panels_arc = Rc::new(panel_specs);
     let config_arc = Arc::new(Mutex::new(config));
@@ -258,6 +323,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let _enter = _window_span.enter();
 
     let ui = AppWindow::new()?;
+    // Set the gsr preview placeholder gate based on the resolved backend.
+    ui.set_use_gsr_backend(resolution.selection == BackendSelection::Gsr);
 
     // Apply skin colors/metrics/images to the Slint UI
     let canvas_hex = parse_hex_color(&skin.colors.canvas)?;
@@ -522,20 +589,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut state_rx_clone = state_rx.clone();
     let ui_handle_state = ui_handle.clone();
     tokio::spawn(async move {
+        let status_prefix = resolution.selection.status_prefix().to_string();
         let mut last_recording = false;
         let mut recording_start: Option<Instant> = None;
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         loop {
             tokio::select! {
-                _ = ticker.tick() => {}
-                changed = state_rx_clone.changed() => {
-                    if changed.is_err() {
-                        break; // state sender dropped
+                    _ = ticker.tick() => {}
+                    changed = state_rx_clone.changed() => {
+                        if changed.is_err() {
+                            break; // state sender dropped
+                        }
+            let mode = state_rx_clone.borrow().mode;
+                        tracing::debug!(?mode, "state transition");
                     }
-                    let mode = state_rx_clone.borrow().mode;
-                    tracing::debug!(?mode, "state transition");
                 }
-            }
             let is_recording = matches!(
                 state_rx_clone.borrow().mode,
                 vesper_core::state::SessionMode::Recording
@@ -556,15 +624,29 @@ fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 0
             };
+            let last_error_snapshot = state_rx_clone.borrow().last_error.clone();
+            let status_prefix_iter = status_prefix.clone();
             if ui_handle_state
                 .upgrade_in_event_loop(move |ui| {
                     ui.set_recording(is_recording);
-                    ui.set_status(if is_recording {
-                        "STATUS: mock recording".into()
-                    } else {
-                        "STATUS: mock idle".into()
-                    });
+                    let status_msg = format!(
+                        "STATUS: {} {}",
+                        status_prefix_iter,
+                        if is_recording { "recording" } else { "idle" }
+                    );
+                    ui.set_status(status_msg.into());
                     ui.set_recording_time(format_elapsed_hms(elapsed).into());
+                    // KMS server capability error detection — show hint in banner if detected
+                    if let Some(err) = last_error_snapshot.as_ref() {
+                        let hint = vesper_core::detect_kms_server_error(err);
+                        if let Some(hint_str) = hint {
+                            ui.set_banner_message(hint_str.into());
+                        } else {
+                            ui.set_banner_message(err.clone().into());
+                        }
+                    } else {
+                        ui.set_banner_message("".into());
+                    }
                 })
                 .is_err()
             {
@@ -572,7 +654,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     });
-
     // Event consumer task
     let mut event_rx_task = event_rx;
     tokio::spawn(async move {

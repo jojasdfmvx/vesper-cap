@@ -113,6 +113,8 @@ export component AppWindow inherits Window {
     in property <bool> recording: false;
     in property <string> recording-time: "00:00";
     in property <string> status: "mock idle";
+    in property <string> banner-message: "";
+    in property <bool> use-gsr-backend: false;
     in property <bool> preview_enabled: true;
 
     callback quit();
@@ -315,6 +317,22 @@ export component AppWindow inherits Window {
                     height: separator-width-px;
                     width: (parent.width - divider-ornament-width-px) / 2 - space-2-px;
                     background: border-subtle-color;
+                }
+            }
+
+            // Status / error banner — thin strip below divider, above tab row
+            // height: 0 when banner-message is empty (no reserved space); ~30px when non-empty
+            Rectangle {
+                height: root.banner-message == "" ? 0px : 30px;
+                visible: root.banner-message != "";
+                background: surface-color;
+                padding: space-2-px;
+                Text {
+                    text: root.banner-message;
+                    color: text-secondary-color;
+                    font-family: "Roboto";
+                    font-size: 12px;
+                    horizontal-alignment: center;
                 }
             }
 
@@ -661,7 +679,7 @@ export component AppWindow inherits Window {
                                 font-size: 14px;
                                 letter-spacing: 4px;
                                 horizontal-alignment: center;
-                                visible: show_preview && !root.preview_enabled;
+                                visible: show_preview && !root.preview_enabled && !root.use-gsr-backend;
                             }
                             Text {
                                 text: "preview initializing";
@@ -669,7 +687,17 @@ export component AppWindow inherits Window {
                                 font-family: "Roboto";
                                 font-size: 10px;
                                 horizontal-alignment: center;
-                                visible: show_preview && root.preview_enabled && !root.preview_image_ready;
+                                visible: show_preview && root.preview_enabled && !root.preview_image_ready && !root.use-gsr-backend;
+                            }
+                            // GSR preview placeholder — no live preview available
+                            Text {
+                                text: "no live preview (gsr backend)";
+                                color: root.text-disabled-color;
+                                font-family: "Roboto";
+                                font-size: 14px;
+                                letter-spacing: 4px;
+                                horizontal-alignment: center;
+                                visible: show_preview && root.use-gsr-backend;
                             }
                         }
 
