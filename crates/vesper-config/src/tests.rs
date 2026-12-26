@@ -212,3 +212,43 @@ fn test_xdg_base_dir_resolution() {
     let base = config_base_dir();
     assert!(!base.as_os_str().is_empty());
 }
+
+#[test]
+fn config_output_section_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let file_path = dir.path().join("test.toml");
+
+    // Create a config with output settings
+    let mut config = VesperConfig::default();
+    config.output.dir = "/tmp/recordings".to_string();
+    config.output.container = "mp4".to_string();
+
+    // Serialize and save
+    save(&file_path, &config).unwrap();
+
+    // Load and verify
+    let loaded = load(&file_path).unwrap().config;
+    assert_eq!(loaded.output.dir, "/tmp/recordings");
+    assert_eq!(loaded.output.container, "mp4");
+
+    // Verify the TOML file has the [output] section
+    let toml_content = fs::read_to_string(&file_path).unwrap();
+    assert!(
+        toml_content.contains("[output]"),
+        "TOML should contain [output] section"
+    );
+}
+
+#[test]
+fn config_output_section_invalid_container_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let file_path = dir.path().join("test.toml");
+
+    // Create a config with invalid container
+    let mut config = VesperConfig::default();
+    config.output.container = "avi".to_string();
+
+    // Save should fail on validation
+    let result = save(&file_path, &config);
+    assert!(result.is_err(), "Invalid container should be rejected");
+}
