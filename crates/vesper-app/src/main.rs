@@ -11,15 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
 use vesper_core::{
-    AudioPanel, CapturePanel, Command, DropdownSource, EngineEvent, FeaturePanel, MockBackend,
-    RecorderBackend,
+    AudioPanel, CapturePanel, Command, DeviceOptions, DropdownSource, EngineEvent, FeaturePanel,
+    MockBackend, RecorderBackend,
 };
 
 /// A fully resolved, renderable panel specification.
 ///
-/// Built once at startup from a [`FeaturePanel`] + [`MockBackend`], replacing
-/// every `Dynamic` dropdown source with the resolved `Static` option list so
-/// the Slint UI can render without knowing about source resolution.
+/// Built once at startup from a [`FeaturePanel`] + [`DeviceOptions`],
+/// replacing every `Dynamic` dropdown source with the resolved `Static`
+/// option list so the Slint UI can render without knowing about source
+/// resolution.
 #[derive(Clone, Debug)]
 struct PanelSpec {
     title: String,
@@ -29,15 +30,15 @@ struct PanelSpec {
 
 impl PanelSpec {
     /// Build a spec from a trait object, resolving dynamic dropdowns.
-    fn build(panel: &dyn FeaturePanel, backend: &MockBackend) -> Self {
+    fn build(panel: &dyn FeaturePanel, options: &DeviceOptions) -> Self {
         let mut model = panel.build_model();
         for control in &mut model {
             if let vesper_core::ControlKind::Dropdown(DropdownSource::Dynamic { source }) =
                 &control.kind
             {
                 let options = match source.as_str() {
-                    "monitors" => backend.monitors.clone(),
-                    "audio_devices" => backend.audio_devices.clone(),
+                    "monitors" => options.monitors.clone(),
+                    "audio_devices" => options.audio_devices.clone(),
                     _ => Vec::new(),
                 };
                 control.kind = vesper_core::ControlKind::Dropdown(DropdownSource::Static(options));
@@ -216,15 +217,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Register bundled fonts via the fontique shared collection (assets/fonts/)
     vesper_app::fonts::register_bundled_fonts()?;
 
-    // Build panel registry — sorted by order, resolved against MockBackend
+    // Build panel registry — sorted by order, dropdown sources resolved
+    // against live device enumeration (falling back to the mock backend's
+    // seeded lists when gsr/pactl discover nothing).
     let mock = MockBackend::new();
+    let device_options =
+        DeviceOptions::enumerate_on_system().unwrap_or_else(|| DeviceOptions::from(&mock));
+    tracing::info!(
+        monitors = device_options.monitors.len(),
+        audio_devices = device_options.audio_devices.len(),
+        "device options resolved"
+    );
     let panels: Vec<Box<dyn FeaturePanel>> = vec![Box::new(CapturePanel), Box::new(AudioPanel)];
     let panel_specs: Vec<PanelSpec> = {
         let mut sorted: Vec<_> = panels.iter().collect();
         sorted.sort_by_key(|p| p.order());
         sorted
             .iter()
-            .map(|p| PanelSpec::build(p.as_ref(), &mock))
+            .map(|p| PanelSpec::build(p.as_ref(), &device_options))
             .collect()
     };
 

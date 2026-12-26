@@ -3,7 +3,7 @@
 /// Configuration for a recording session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordingConfig {
-    /// The monitor to capture.
+    /// The monitor to capture (index into the engine's device list).
     pub monitor_id: u32,
     /// Target frames per second.
     pub fps: u32,
@@ -51,7 +51,7 @@ pub enum ControlKind {
 }
 
 /// An option in a dropdown control.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DropdownOption {
     /// The display label.
     pub label: String,
