@@ -15,6 +15,7 @@
 pub mod config;
 pub mod error;
 pub mod event;
+pub mod gsr;
 pub mod mock;
 pub mod panel;
 pub mod panel_impl;
