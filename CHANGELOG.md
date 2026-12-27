@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- Native `GsrCliBackend` adapter around `gpu-screen-recorder` CLI in `crates/vesper-core/src/gsr.rs` (PRs #41, #42, #48)
+- Backend selection & fallback (`crates/vesper-core/src/backend.rs`): `--backend=gsr|mock` / `--backend gsr|mock` > `VESPER_BACKEND` > native `PATH` auto-detect; explicit `gsr` missing in `PATH` or invalid `--backend` exits non-zero (PR #46)
+- `detect_kms_server_error()` surfacing a `cap_sys_admin` hint for `gsr-kms-server` in the UI banner (PR #46)
+- `[output]` config section (`dir`, `container` default `"mkv"`) and timestamped `resolve_output_path()` with `_1`/`_2` collision avoidance (PRs #43, #48)
+- Dynamic device enumeration (`crates/vesper-core/src/devices.rs`): `gpu-screen-recorder --list-monitors` / `--list-audio-devices` → `pactl list short sources` → `default`, filtering `.monitor` loopbacks, accepting PipeWire `*_source` names, 5s timeout (PRs #44, #45)
+- Integration test harness `crates/vesper-core/tests/fake_gsr.rs` with 7 tests covering lazy spawn, real CLI flags, `SIGINT` graceful stop, `SIGKILL` timeout fallback, drop cleanup, unexpected exit, and missing binary (PRs #47, #48)
+- `BackendRunner::with_loop()` so custom backends drive their own async lifecycle loop (PR #48)
+- `no live preview (gsr backend)` placeholder and dynamic `STATUS: gsr ...` / `STATUS: mock ...` labels in Slint UI (PR #46)
+
+### Changed
+
+- Canonical `Command::StartRegularRecording` unit variant (no payload); `SAVE` button disabled in UI pending replay support (PR #40)
+- `vesper-core` depends on `chrono = "0.4"` and `tracing = "0.1"` (PRs #43, #48)
+
+### Fixed
+
+- `GsrCliBackend::start()` now enters `SessionMode::Idle` and lazy-spawns `gpu-screen-recorder` only on `StartRegularRecording` with real `-w <monitor> -f <fps> -c <container> -o <file>` flags (PR #48)
+- `resolve_output_path()` no longer returns the `VesperCap/` directory when `xdg-user-dir VIDEOS` succeeds (PR #48)
+- Real `SIGINT` → `stop_timeout` → `SIGKILL` shutdown flow and drop cleanup (PR #48)
+- Removed no-op `padding: space-2-px;` from banner `Rectangle` in `crates/vesper-app/ui/main.slint`
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

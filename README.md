@@ -9,10 +9,30 @@ A headless screen-recording orchestrator UI built with Slint, designed for Wayla
 
 ## Overview
 
-**Vesper Cap** is a desktop application UI for screen recording control, focused on the
-"UI Foundation" scope of v0.1. It provides a mock recording backend, status display,
-configurable skins, and headless visual regression goldens — all compiled without a
-real video/audio capture pipeline.
+**Vesper Cap** is a desktop application UI for screen recording control around native
+[`gpu-screen-recorder`](https://git.dec05eba.com/gpu-screen-recorder/about/) on Wayland
+(with a built-in `MockBackend` for headless development and CI).
+
+### Backend Selection (v0.2)
+
+Priority order:
+1. CLI flag: `--backend=gsr|mock` or `--backend gsr|mock`
+2. Environment variable: `VESPER_BACKEND=gsr|mock`
+3. Auto-detect: uses native `gpu-screen-recorder` if found in `PATH`, otherwise falls back to `mock`.
+
+Explicitly requesting `--backend=gsr` when `gpu-screen-recorder` is missing from `PATH`,
+or passing an invalid value, exits with status `1`.
+
+Output files default to `<XDG_VIDEOS_DIR>/VesperCap/vesper_recording_YYYY-MM-DD_HH-MM-SS.mkv`
+and can be customized via `[output]` (`dir`, `container`) in `config.toml`.
+If `gsr-kms-server` lacks `cap_sys_admin`, Vesper Cap surfaces this setup command in the banner:
+
+```bash
+sudo setcap cap_sys_admin+ep '/usr/bin/gsr-kms-server'
+```
+
+Verified live on PikaOS 4 / KDE Wayland (`VGA-1 1280x1024`, native `gpu-screen-recorder 5.13.8`,
+H.264 `.mkv` validated via `ffprobe`).
 
 The repository is a **three-crate workspace**:
 
@@ -38,8 +58,9 @@ The repository is a **three-crate workspace**:
 | **Tests** | 76 tests total (see Testing section below). |
 | **Known limitations** (detailed below). |
 
-> **Note:** v0.1 does **not** perform real video/audio capture. Recording is simulated
-> via the MockBackend; the eventual GPU-screen-recorder adapter is deferred to v0.2.
+> **Note:** v0.2 adds the real native `gpu-screen-recorder` CLI backend (`GsrCliBackend`)
+> alongside `MockBackend`. Live preview on the `gsr` backend and replay-save (`SAVE` button)
+> are not yet implemented.
 
 ---
 
