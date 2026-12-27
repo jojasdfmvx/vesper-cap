@@ -114,6 +114,7 @@ export component AppWindow inherits Window {
     in property <string> recording-time: "00:00";
     in property <string> status: "mock idle";
     in property <string> banner-message: "";
+    in property <bool> replay-buffer-enabled: false;
     in property <bool> use-gsr-backend: false;
     in property <bool> preview_enabled: true;
 
@@ -235,25 +236,27 @@ export component AppWindow inherits Window {
                                             }
                                         }
 
-                                        // Save button — deferred to v0.3
+                                        // Save button — triggers replay buffer save (SIGUSR1) while active
                                         Rectangle {
                                             width: 80px;
                                             height: 24px;
                                             border-radius: 4px;
                                             background: root.surface-raised-color;
                                             border-width: 1px;
-                                            border-color: root.border-subtle-color;
+                                            border-color: (root.recording && root.replay-buffer-enabled) ? root.text-primary-color : root.border-subtle-color;
                                             Text {
                                                 text: "SAVE";
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
-                                                color: root.text-disabled-color;
+                                                color: (root.recording && root.replay-buffer-enabled) ? root.text-primary-color : root.text-disabled-color;
                                                 font-size: 12px;
                                             }
                                             TouchArea {
                                                 width: 100%; height: 100%;
-                                                enabled: false;
-                                                clicked => {}
+                                                enabled: root.recording && root.replay-buffer-enabled;
+                                                clicked => {
+                                                    root.replay-save();
+                                                }
                                             }
                                         }
 
