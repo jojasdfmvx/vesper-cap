@@ -4,6 +4,8 @@
 //! It writes **no** recording or replay artifacts. Preview frames are
 //! in-memory placeholders only and do not travel on the state bus.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::thread;
 use std::time::Duration;
 
@@ -51,30 +53,57 @@ pub struct BackendChannels {
 
 /// Internal handles that drive the backend's command processing.
 ///
-/// Call `runner.run()` inside a tokio task to start processing.
+/// Call `run()` inside a tokio task to start processing. The runner owns a
+/// backend-specific loop: `MockBackend` uses the in-memory command loop, while
+/// `GsrCliBackend` supplies a loop that owns the native subprocess lifecycle.
 pub struct BackendRunner {
-    pub command_rx: mpsc::Receiver<Command>,
-    pub state_tx: watch::Sender<AppState>,
-    pub event_tx: mpsc::Sender<EngineEvent>,
+    loop_task: Pin<Box<dyn Future<Output = ()> + Send>>,
 }
 
 impl BackendRunner {
-    /// Run the command processing loop.
-    pub async fn run(mut self) {
-        // The engine is ready: publish Idle before processing commands.
-        let mut ready = self.state_tx.borrow().clone();
-        ready.mode = SessionMode::Idle;
-        let _ = self.state_tx.send(ready);
+    /// Create a runner with the in-memory mock command loop.
+    pub fn new(
+        command_rx: mpsc::Receiver<Command>,
+        state_tx: watch::Sender<AppState>,
+        event_tx: mpsc::Sender<EngineEvent>,
+    ) -> Self {
+        Self {
+            loop_task: Box::pin(mock_command_loop(command_rx, state_tx, event_tx)),
+        }
+    }
 
-        loop {
-            match self.command_rx.recv().await {
-                Some(command) => {
-                    handle_command(&command, &self.state_tx, &self.event_tx).await;
-                }
-                None => {
-                    let _ = self.event_tx.send(EngineEvent::EngineExited).await;
-                    break;
-                }
+    /// Create a runner driven by a custom async command loop.
+    pub fn with_loop<Fut: Future<Output = ()> + Send + 'static>(loop_task: Fut) -> Self {
+        Self {
+            loop_task: Box::pin(loop_task),
+        }
+    }
+
+    /// Run the command processing loop.
+    pub async fn run(self) {
+        self.loop_task.await;
+    }
+}
+
+/// Default command loop used by [`MockBackend`].
+async fn mock_command_loop(
+    mut command_rx: mpsc::Receiver<Command>,
+    state_tx: watch::Sender<AppState>,
+    event_tx: mpsc::Sender<EngineEvent>,
+) {
+    // The engine is ready: publish Idle before processing commands.
+    let mut ready = state_tx.borrow().clone();
+    ready.mode = SessionMode::Idle;
+    let _ = state_tx.send(ready);
+
+    loop {
+        match command_rx.recv().await {
+            Some(command) => {
+                handle_command(&command, &state_tx, &event_tx).await;
+            }
+            None => {
+                let _ = event_tx.send(EngineEvent::EngineExited).await;
+                break;
             }
         }
     }
@@ -179,11 +208,7 @@ impl RecorderBackend for MockBackend {
             }
         });
 
-        let runner = BackendRunner {
-            command_rx,
-            state_tx,
-            event_tx,
-        };
+        let runner = BackendRunner::new(command_rx, state_tx, event_tx);
 
         BackendChannels {
             command_tx,
