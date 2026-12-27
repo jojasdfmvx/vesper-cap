@@ -199,3 +199,16 @@ Set `VESPER_SKIN_DIR` to a directory containing `skin.toml` and asset PNG/SVG fi
 ---
 
 *Generated from the v0.1 release-notes branch. See the git log for full commit history.*
+
+## Replay Buffer
+
+Launch in replay-buffer mode using `--replay-buffer=<secs>` (native `gpu-screen-recorder` backend; single mode per session):
+
+```bash
+cargo run -p vesper-app --release -- --backend=gsr --replay-buffer=10
+```
+
+- While active, `gpu-screen-recorder` maintains a rolling buffer (`-r <secs>`) and uses the configured output directory (`-o <output_dir>`).
+- Click **REC** to start the buffer, wait for at least a few seconds so a keyframe is available, then click **SAVE** to send `SIGUSR1` and save a clip (`Replay_YYYY-MM-DD_HH-MM-SS.<ext>` named by `gpu-screen-recorder`).
+- The saved path is reported via `EngineEvent::ReplaySaved` and displayed in the status banner.
+- In regular recording mode (`--replay-buffer` omitted or `0`), the **SAVE** button stays disabled.

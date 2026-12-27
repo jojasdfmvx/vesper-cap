@@ -765,6 +765,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    ui.set_replay_buffer_enabled(parse_replay_buffer_secs() > 0);
     let command_tx_replay = command_tx.clone();
     ui.on_replay_save(move || {
         if let Err(e) = command_tx_replay.try_send(Command::ReplaySave) {
