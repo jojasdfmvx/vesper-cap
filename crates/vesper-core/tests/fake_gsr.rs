@@ -524,7 +524,239 @@ exit 1
         std::env::set_var("PATH", old_path);
     }
 
-    // ── Test 7: all_children_are_reaped_after_suite ─────────────────────
+    // ── Test 7: audio_flags_passed_to_gsr ───────────────────────────────
+    #[tokio::test]
+    async fn audio_flags_passed_to_gsr() {
+        let _guard = acquire_path_lock().await;
+        let tmp_dir = tempdir().unwrap();
+        let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
+
+        let args_file = tmp_dir.path().join("gsr_args.txt");
+        let sig_file = tmp_dir.path().join("signals.txt");
+        let pid_file = tmp_dir.path().join("gsr_pid.txt");
+        std::env::set_var("ARGS_FILE", args_file.to_str().unwrap());
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
+        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
+        std::env::set_var("GSR_SIGINT_MODE", "graceful");
+
+        let backend = GsrCliBackend::new()
+            .with_pc_audio(true)
+            .with_microphone_enabled(true)
+            .with_microphone("default");
+        let channels = start_backend(backend);
+
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(3), || args_file.exists()).await,
+            "gpu-screen-recorder should be spawned"
+        );
+        let args_content = std::fs::read_to_string(&args_file).unwrap_or_default();
+        let lines: Vec<&str> = args_content.lines().collect();
+        let a_idx = lines
+            .iter()
+            .position(|l| *l == "-a")
+            .unwrap_or_else(|| panic!("expected -a flag in args, got: {args_content}"));
+        assert_eq!(
+            lines.get(a_idx + 1).copied(),
+            Some("default_output|default_input"),
+            "expected mixed audio spec after -a, got: {args_content}"
+        );
+
+        channels.command_tx.send(Command::Stop).await.unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                channels.state_rx.borrow().mode == SessionMode::Idle
+            })
+            .await,
+            "state should return to Idle after Stop"
+        );
+
+        drop(channels);
+        std::env::set_var("PATH", old_path);
+        std::fs::remove_dir_all(tmp_dir).ok();
+    }
+
+    // ── Test 8: replay_mode_sigusr1_emits_replay_saved ──────────────────
+    #[tokio::test]
+    async fn replay_mode_sigusr1_emits_replay_saved() {
+        let _guard = acquire_path_lock().await;
+        let tmp_dir = tempdir().unwrap();
+        let out_dir = tmp_dir.path().join("replays");
+        let expected_path = out_dir.join("Replay_2026-12-27_16-00-00.mkv");
+
+        let replay_script = r#"#!/bin/sh
+set -e
+if [ "$1" = "--version" ]; then echo "gsr-fake 0.0.1"; exit 0; fi
+if [ "$1" = "--list-monitors" ]; then echo "DP-1|1920x1080"; exit 0; fi
+if [ "$1" = "--list-audio-devices" ]; then echo "default_output|Default output"; exit 0; fi
+
+for arg in "$@"; do
+    echo "$arg" >> "$ARGS_FILE"
+done
+echo $$ > "$PID_FILE"
+
+running=1
+trap 'echo "$REPLAY_OUT_PATH"; echo USR1 >> "$SIG_FILE"' USR1
+trap 'running=0; echo INT >> "$SIG_FILE"' INT
+while [ "$running" -eq 1 ]; do
+    sleep 100 &
+    wait $! || true
+done
+exit 0
+"#;
+        let _script_path = write_fake_gsr(&tmp_dir, replay_script);
+        let old_path = prepend_path(&tmp_dir);
+
+        let args_file = tmp_dir.path().join("gsr_args.txt");
+        let sig_file = tmp_dir.path().join("signals.txt");
+        let pid_file = tmp_dir.path().join("gsr_pid.txt");
+        std::env::set_var("ARGS_FILE", args_file.to_str().unwrap());
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
+        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
+        std::env::set_var("REPLAY_OUT_PATH", expected_path.to_str().unwrap());
+
+        let backend = GsrCliBackend::new()
+            .with_replay_buffer_secs(10)
+            .with_output_dir(out_dir.to_str().unwrap());
+        let mut channels = start_backend(backend);
+
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(3), || pid_file.exists()).await,
+            "replay fake should start and write PID file"
+        );
+        let args_content = std::fs::read_to_string(&args_file).unwrap_or_default();
+        let lines: Vec<&str> = args_content.lines().collect();
+        let r_idx = lines
+            .iter()
+            .position(|l| *l == "-r")
+            .unwrap_or_else(|| panic!("expected -r flag in args, got: {args_content}"));
+        assert_eq!(lines.get(r_idx + 1).copied(), Some("10"));
+        let o_idx = lines
+            .iter()
+            .position(|l| *l == "-o")
+            .unwrap_or_else(|| panic!("expected -o flag in args, got: {args_content}"));
+        assert_eq!(lines.get(o_idx + 1).copied(), out_dir.to_str());
+
+        channels.command_tx.send(Command::ReplaySave).await.unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut saved_path: Option<String> = None;
+        while Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(100), channels.event_rx.recv()).await {
+                Ok(Some(EngineEvent::ReplaySaved { path })) => {
+                    saved_path = Some(path);
+                    break;
+                }
+                Ok(Some(_)) => continue,
+                _ => continue,
+            }
+        }
+        assert_eq!(
+            saved_path.as_deref(),
+            expected_path.to_str(),
+            "SIGUSR1 must emit ReplaySaved with stdout path"
+        );
+        assert_eq!(
+            channels.state_rx.borrow().last_saved_path.as_deref(),
+            expected_path.to_str(),
+            "AppState.last_saved_path should be updated"
+        );
+
+        channels.command_tx.send(Command::Stop).await.unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                channels.state_rx.borrow().mode == SessionMode::Idle
+            })
+            .await,
+            "state should return to Idle after Stop"
+        );
+
+        drop(channels);
+        std::env::set_var("PATH", old_path);
+        std::fs::remove_dir_all(tmp_dir).ok();
+    }
+
+    // ── Test 9: replay_save_rejected_in_regular_mode ────────────────────
+    #[tokio::test]
+    async fn replay_save_rejected_in_regular_mode() {
+        let _guard = acquire_path_lock().await;
+        let tmp_dir = tempdir().unwrap();
+        let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
+
+        let args_file = tmp_dir.path().join("gsr_args.txt");
+        let sig_file = tmp_dir.path().join("signals.txt");
+        let pid_file = tmp_dir.path().join("gsr_pid.txt");
+        std::env::set_var("ARGS_FILE", args_file.to_str().unwrap());
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
+        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
+        std::env::set_var("GSR_SIGINT_MODE", "graceful");
+
+        let backend = GsrCliBackend::new();
+        let mut channels = start_backend(backend);
+
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || pid_file.exists()).await,
+            "regular fake should start"
+        );
+
+        channels.command_tx.send(Command::ReplaySave).await.unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut rejected_reason: Option<String> = None;
+        while Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(100), channels.event_rx.recv()).await {
+                Ok(Some(EngineEvent::CommandRejected { reason, .. })) => {
+                    rejected_reason = Some(reason);
+                    break;
+                }
+                Ok(Some(_)) => continue,
+                _ => continue,
+            }
+        }
+        let reason = rejected_reason.expect("ReplaySave in regular mode must emit CommandRejected");
+        assert!(
+            reason.contains("replay buffer not active"),
+            "unexpected rejection reason: {reason}"
+        );
+        assert_eq!(
+            channels.state_rx.borrow().mode,
+            SessionMode::Recording,
+            "regular recording must stay active after rejected ReplaySave"
+        );
+
+        channels.command_tx.send(Command::Stop).await.unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                channels.state_rx.borrow().mode == SessionMode::Idle
+            })
+            .await,
+            "state should return to Idle after Stop"
+        );
+
+        drop(channels);
+        std::env::set_var("PATH", old_path);
+        std::fs::remove_dir_all(tmp_dir).ok();
+    }
+
+    // ── Test 10: all_children_are_reaped_after_suite ─────────────────────
     #[tokio::test]
     async fn all_children_are_reaped_after_suite() {
         let _guard = acquire_path_lock().await;
