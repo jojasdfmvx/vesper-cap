@@ -175,22 +175,25 @@ export component AppWindow inherits Window {
                                             vertical-alignment: center;
                                         }
 
-                                        // REC badge — wide enough for "REC" without clipping
-                                        Rectangle {
+                                        // REC badge — vertically centered with STATUS and timer
+                                        VerticalLayout {
+                                            alignment: center;
                                             visible: root.recording;
-                                            width: 44px;
-                                            height: 20px;
-                                            border-radius: 4px;
-                                            background: root.accent-crimson-color;
-                                            border-width: 1px;
-                                            border-color: root.border-subtle-color;
-                                            Text {
-                                                text: "REC";
-                                                color: #FFFFFF;
-                                                font-family: "Roboto";
-                                                font-size: 11px;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
+                                            Rectangle {
+                                                width: 44px;
+                                                height: 20px;
+                                                border-radius: 4px;
+                                                background: root.accent-crimson-color;
+                                                border-width: 1px;
+                                                border-color: root.border-subtle-color;
+                                                Text {
+                                                    text: "REC";
+                                                    color: #FFFFFF;
+                                                    font-family: "Roboto";
+                                                    font-size: 11px;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
                                             }
                                         }
 
