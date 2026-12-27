@@ -15,14 +15,69 @@ use tokio::sync::{mpsc, watch};
 /// Enters [`SessionMode::Idle`] on [`RecorderBackend::start`] without spawning
 /// any subprocess. Spawns `gpu-screen-recorder` only when
 /// [`EngineCommand::StartRegularRecording`] is received.
+/// Live recording options read by [`GsrCliBackend`] when each recording starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GsrRecordingOptions {
+    /// Output directory (empty = default Videos dir + `VesperCap/`).
+    pub output_dir: String,
+    /// Container format (`"mkv"` or `"mp4"`).
+    pub container: String,
+    /// Target frames per second.
+    pub fps: u32,
+    /// Capture desktop / PC audio loopback (`default_output`).
+    pub pc_audio: bool,
+    /// Capture microphone audio input.
+    pub microphone_enabled: bool,
+    /// Selected microphone device ID (`"default"` maps to `"default_input"`).
+    pub microphone: String,
+}
+
+impl Default for GsrRecordingOptions {
+    fn default() -> Self {
+        Self {
+            output_dir: String::new(),
+            container: "mkv".to_string(),
+            fps: 30,
+            pc_audio: true,
+            microphone_enabled: false,
+            microphone: "default_input".to_string(),
+        }
+    }
+}
+
+/// Build the `-a` audio input specification for `gpu-screen-recorder`.
+///
+/// Multiple sources are joined with `|` so `gpu-screen-recorder` mixes them
+/// into a single audio track. Returns `None` when both desktop audio and
+/// microphone capture are disabled.
+pub fn resolve_audio_spec(
+    pc_audio: bool,
+    microphone_enabled: bool,
+    microphone: &str,
+) -> Option<String> {
+    let mut sources: Vec<&str> = Vec::new();
+    if pc_audio {
+        sources.push("default_output");
+    }
+    if microphone_enabled {
+        let trimmed = microphone.trim();
+        let mic_id = if trimmed.is_empty() || trimmed == "default" {
+            "default_input"
+        } else {
+            trimmed
+        };
+        sources.push(mic_id);
+    }
+    if sources.is_empty() {
+        None
+    } else {
+        Some(sources.join("|"))
+    }
+}
+
 pub struct GsrCliBackend {
     stop_timeout: Option<Duration>,
-    /// Output directory (empty = default Videos dir + `VesperCap/`).
-    output_dir: String,
-    /// Container format (`"mkv"` or `"mp4"`).
-    container: String,
-    /// Target frames per second.
-    fps: u32,
+    options: Arc<Mutex<GsrRecordingOptions>>,
 }
 
 impl GsrCliBackend {
@@ -30,9 +85,7 @@ impl GsrCliBackend {
     pub fn new() -> Self {
         Self {
             stop_timeout: None,
-            output_dir: String::new(),
-            container: "mkv".to_string(),
-            fps: 30,
+            options: Arc::new(Mutex::new(GsrRecordingOptions::default())),
         }
     }
 
@@ -43,27 +96,61 @@ impl GsrCliBackend {
     pub fn with_stop_timeout(timeout: Duration) -> Self {
         Self {
             stop_timeout: Some(timeout),
-            output_dir: String::new(),
-            container: "mkv".to_string(),
-            fps: 30,
+            options: Arc::new(Mutex::new(GsrRecordingOptions::default())),
         }
     }
 
+    /// Share a live [`GsrRecordingOptions`] handle updated by the UI/config layer.
+    pub fn with_shared_options(mut self, options: Arc<Mutex<GsrRecordingOptions>>) -> Self {
+        self.options = options;
+        self
+    }
+
     /// Set the output directory for recordings (empty = default Videos dir).
-    pub fn with_output_dir(mut self, dir: impl Into<String>) -> Self {
-        self.output_dir = dir.into();
+    pub fn with_output_dir(self, dir: impl Into<String>) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.output_dir = dir.into();
+        }
         self
     }
 
     /// Set the container format (`"mkv"` or `"mp4"`).
-    pub fn with_container(mut self, container: impl Into<String>) -> Self {
-        self.container = container.into();
+    pub fn with_container(self, container: impl Into<String>) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.container = container.into();
+        }
         self
     }
 
     /// Set the target capture FPS.
-    pub fn with_fps(mut self, fps: u32) -> Self {
-        self.fps = fps;
+    pub fn with_fps(self, fps: u32) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.fps = fps;
+        }
+        self
+    }
+
+    /// Enable or disable desktop / PC audio capture (`default_output`).
+    pub fn with_pc_audio(self, enabled: bool) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.pc_audio = enabled;
+        }
+        self
+    }
+
+    /// Enable or disable microphone capture.
+    pub fn with_microphone_enabled(self, enabled: bool) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.microphone_enabled = enabled;
+        }
+        self
+    }
+
+    /// Set the microphone device identifier (`"default"` maps to `"default_input"`).
+    pub fn with_microphone(self, microphone: impl Into<String>) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.microphone = microphone.into();
+        }
         self
     }
 }
@@ -225,9 +312,7 @@ async fn run_gsr_lifecycle(
     state_tx: watch::Sender<AppState>,
     event_tx: mpsc::Sender<EngineEvent>,
     stop_timeout: Option<Duration>,
-    output_dir: String,
-    container: String,
-    fps: u32,
+    options: Arc<Mutex<GsrRecordingOptions>>,
 ) {
     let mut active_child: Option<tokio::process::Child> = None;
     let mut stderr_buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
@@ -324,37 +409,48 @@ async fn run_gsr_lifecycle(
                         }
                     };
 
-                    let resolved_path =
-                        match resolve_output_path(&output_dir, &container, SystemTime::now()) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                let msg = e.to_string();
-                                tracing::warn!("{msg}");
-                                let mut st = state_tx.borrow().clone();
-                                st.mode = SessionMode::Idle;
-                                st.last_error = Some(msg.clone());
-                                let _ = state_tx.send(st);
-                                let _ = event_tx.try_send(EngineEvent::CommandRejected {
-                                    command_type: "StartRegularRecording".into(),
-                                    reason: msg,
-                                });
-                                continue;
-                            }
-                        };
+                    let opts = options.lock().map(|g| g.clone()).unwrap_or_default();
+
+                    let resolved_path = match resolve_output_path(
+                        &opts.output_dir,
+                        &opts.container,
+                        SystemTime::now(),
+                    ) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let msg = e.to_string();
+                            tracing::warn!("{msg}");
+                            let mut st = state_tx.borrow().clone();
+                            st.mode = SessionMode::Idle;
+                            st.last_error = Some(msg.clone());
+                            let _ = state_tx.send(st);
+                            let _ = event_tx.try_send(EngineEvent::CommandRejected {
+                                command_type: "StartRegularRecording".into(),
+                                reason: msg,
+                            });
+                            continue;
+                        }
+                    };
 
                     let target = resolve_monitor_target().await;
-                    let fps_str = fps.to_string();
+                    let fps_str = opts.fps.to_string();
                     let out_str = resolved_path.to_string_lossy().to_string();
-                    let args = [
-                        "-w",
-                        target.as_str(),
-                        "-f",
-                        fps_str.as_str(),
-                        "-c",
-                        container.as_str(),
-                        "-o",
-                        out_str.as_str(),
+                    let mut args: Vec<String> = vec![
+                        "-w".to_string(),
+                        target,
+                        "-f".to_string(),
+                        fps_str,
+                        "-c".to_string(),
+                        opts.container.clone(),
                     ];
+                    if let Some(audio_spec) =
+                        resolve_audio_spec(opts.pc_audio, opts.microphone_enabled, &opts.microphone)
+                    {
+                        args.push("-a".to_string());
+                        args.push(audio_spec);
+                    }
+                    args.push("-o".to_string());
+                    args.push(out_str);
                     tracing::info!(binary = %binary_path.display(), args = ?args, "spawning gpu-screen-recorder");
 
                     let mut spawn_cmd = tokio::process::Command::new(&binary_path);
@@ -443,9 +539,7 @@ impl RecorderBackend for GsrCliBackend {
             state_tx,
             event_tx,
             self.stop_timeout,
-            self.output_dir,
-            self.container,
-            self.fps,
+            self.options,
         ));
 
         BackendChannels {
@@ -455,5 +549,39 @@ impl RecorderBackend for GsrCliBackend {
             preview_rx,
             runner,
         }
+    }
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_audio_spec_variants() {
+        assert_eq!(
+            resolve_audio_spec(true, false, "default"),
+            Some("default_output".to_string())
+        );
+        assert_eq!(
+            resolve_audio_spec(false, true, "default"),
+            Some("default_input".to_string())
+        );
+        assert_eq!(
+            resolve_audio_spec(false, true, ""),
+            Some("default_input".to_string())
+        );
+        assert_eq!(
+            resolve_audio_spec(false, true, "alsa_input.pci-0000_08_00.4.analog-stereo"),
+            Some("alsa_input.pci-0000_08_00.4.analog-stereo".to_string())
+        );
+        assert_eq!(
+            resolve_audio_spec(true, true, "default"),
+            Some("default_output|default_input".to_string())
+        );
+        assert_eq!(
+            resolve_audio_spec(true, true, "alsa_input.test"),
+            Some("default_output|alsa_input.test".to_string())
+        );
+        assert_eq!(resolve_audio_spec(false, false, "default"), None);
     }
 }

@@ -19,4 +19,8 @@ ignore = [
     # chrono is unmaintained but still widely used; tracked in RUSTSEC
     # https://github.com/rustsec/advisory-db/blob/master/RUSTSEC-2026-0543.json
     "RUSTSEC-2026-0543",
+    # zbus 5.19.0 unknown D-Bus header field DoS; no compatible 5.x patch available yet.
+    # Transitive via slint 1.19.1 / accesskit_unix 0.24.2 / ksni 0.3.9.
+    # https://rustsec.org/advisories/RUSTSEC-2026-0724
+    "RUSTSEC-2026-0724",
 ]
