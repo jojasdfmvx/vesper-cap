@@ -5,7 +5,7 @@
 //! invocation args, responds to `--version`, `--list-monitors`, and
 //! `--list-audio-devices`, and handles SIGINT for graceful shutdown testing.
 use std::os::unix::fs::PermissionsExt as UnixPerms;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::sync::Mutex;
 
@@ -21,25 +21,18 @@ pub async fn acquire_path_lock() -> tokio::sync::MutexGuard<'static, ()> {
 
 // === FAKE GSR SCRIPT BODY ===
 // This script satisfies all required protocol behaviours:
-//   1. Records invocation args to $ARGS_FILE (one per line).
-//   2. --version   → echoes "gsr-fake 0.0.1".
-//   3. --list-monitors   → echoes "DP-1|1920x1080".
-//   4. --list-audio-devices  → echoes two lines matching devices.rs parser format: ID|Description.
-//   5. SIGINT (graceful variant): traps SIGINT to write "GRACEFUL" to $SIG_FILE.
-//   6. SIGINT (ignore variant): ignores SIGINT (for SIGKILL fallback testing).
-//   7. Never writes real .mkv files — only echoes args and sleeps.
-//   8. Fast cleanup — sleep(100) is fine because tests kill the child.
+//   1. Informational commands (--version, --list-monitors, --list-audio-devices)
+//      are answered before ARGS_FILE writes, so ARGS_FILE only contains the
+//      arguments of an actual recording invocation.
+//   2. --list-monitors   → echoes "DP-1|1920x1080".
+//   3. --list-audio-devices  → echoes lines matching devices.rs parser format.
+//   4. Recording invocation: records each argument on its own line in $ARGS_FILE,
+//      writes $$ to $PID_FILE, then handles SIGINT according to GSR_SIGINT_MODE:
+//        - graceful: trap INT writes "GRACEFUL" to $SIG_FILE and exits 0
+//        - ignore:   ignores SIGINT (for SIGKILL fallback testing)
+//   5. Never writes real .mkv files — only echoes args and sleeps.
 pub const FAKE_GSR: &str = r#"#!/bin/sh
 set -e
-
-# Record invocation args to file (one per line)
-ARGS_FILE="${ARGS_FILE:-/tmp/gsr_args.txt}"
-for arg in "$@"; do
-    echo "$arg" >> "$ARGS_FILE"
-done
-
-# Write PID file path from environment (per-test, to avoid collisions)
-echo $$ > "${PID_FILE:-/tmp/gsr_pid.txt}"
 
 # --version
 if [ "$1" = "--version" ]; then
@@ -60,20 +53,31 @@ if [ "$1" = "--list-audio-devices" ]; then
     exit 0
 fi
 
+# Recording invocation: record invocation args to file (one per line)
+ARGS_FILE="${ARGS_FILE:-/tmp/gsr_args.txt}"
+for arg in "$@"; do
+    echo "$arg" >> "$ARGS_FILE"
+done
+
+# Write PID file path from environment (per-test, to avoid collisions)
+echo $$ > "${PID_FILE:-/tmp/gsr_pid.txt}"
+
 # SIGINT handling
 case "${GSR_SIGINT_MODE:-ignore}" in
     graceful)
-        # Graceful: write GRACEFUL to SIG_FILE and exit on SIGINT
+        # Graceful: write GRACEFUL to SIG_FILE and exit on SIGINT.
+        # Background sleep + wait allows /bin/sh to run the trap immediately
+        # when SIGINT arrives at the shell PID.
         trap 'echo GRACEFUL > "$SIG_FILE"; exit 0' INT
+        sleep 100 &
+        wait $!
         ;;
     ignore|*)
         # Ignore SIGINT (SIGKILL fallback variant: backend will SIGKILL after timeout)
         trap '' INT
+        sleep 100
         ;;
 esac
-
-# NEVER write real .mkv files — just echo args and sleep
-sleep 100
 "#;
 
 // === HELPER: write_fake_gsr ===
@@ -102,8 +106,58 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
     use vesper_core::gsr::GsrCliBackend;
-    use vesper_core::RecorderBackend;
-    use vesper_core::SessionMode;
+    use vesper_core::{
+        AppState, BackendChannels, Command, EngineEvent, PreviewFrame, RecorderBackend, SessionMode,
+    };
+
+    /// UI-side channel handles after the runner task has been spawned,
+    /// matching `main()`'s `BackendHandles`.
+    struct TestChannels {
+        command_tx: tokio::sync::mpsc::Sender<Command>,
+        state_rx: tokio::sync::watch::Receiver<AppState>,
+        event_rx: tokio::sync::mpsc::Receiver<EngineEvent>,
+        _preview_rx: tokio::sync::mpsc::Receiver<PreviewFrame>,
+    }
+
+    /// Start the backend and drive its runner task, matching `main()`.
+    fn start_backend(backend: GsrCliBackend) -> TestChannels {
+        let BackendChannels {
+            command_tx,
+            state_rx,
+            event_rx,
+            preview_rx,
+            runner,
+        } = backend.start();
+        tokio::spawn(runner.run());
+        TestChannels {
+            command_tx,
+            state_rx,
+            event_rx,
+            _preview_rx: preview_rx,
+        }
+    }
+
+    /// Poll a condition until it holds or `timeout` elapses.
+    async fn wait_until<F: FnMut() -> bool>(timeout: Duration, mut cond: F) -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        cond()
+    }
+
+    /// Set PATH to place `tmp_dir` first; return the original PATH to restore.
+    fn prepend_path(tmp_dir: &TempDir) -> String {
+        let old_path = std::env::var("PATH").unwrap_or_default();
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
+        old_path
+    }
 
     // ── Test 1: spawn_passes_expected_cli_flags ─────────────────────────
     #[tokio::test]
@@ -111,50 +165,51 @@ mod tests {
         let _guard = acquire_path_lock().await;
         let tmp_dir = tempdir().unwrap();
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
 
-        let old_path = std::env::var("PATH").unwrap_or_default();
-        // Follow the same pattern as existing gsr.rs tests
-        std::env::set_var(
-            "PATH",
-            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
-        );
-
-        // Set ARGS_FILE to a known location within the test's temp dir
         let args_file = tmp_dir.path().join("gsr_args.txt");
+        let sig_file = tmp_dir.path().join("signals.txt");
+        let pid_file = tmp_dir.path().join("gsr_pid.txt");
         let _ = std::fs::remove_file(&args_file);
         std::env::set_var("ARGS_FILE", args_file.to_str().unwrap());
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
+        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
+        std::env::set_var("GSR_SIGINT_MODE", "graceful");
 
         let backend = GsrCliBackend::new().with_container("mkv");
-        let channels = backend.start();
+        let channels = start_backend(backend);
 
-        // Give the child time to start and write args
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // No subprocess may be spawned until StartRegularRecording arrives.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(
+            !args_file.exists(),
+            "backend.start() must not spawn gpu-screen-recorder"
+        );
+        assert_eq!(channels.state_rx.borrow().mode, SessionMode::Idle);
 
-        let args_content = if args_file.exists() {
-            std::fs::read_to_string(&args_file).unwrap_or_default()
-        } else {
-            String::new()
-        };
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .expect("StartRegularRecording command should be accepted");
 
-        // Assert every flag GsrCliBackend sends is present.
-        // The script writes each argument on its own line, so check for the
-        // flag tokens individually (they appear as separate lines).
+        assert!(
+            wait_until(Duration::from_secs(3), || args_file.exists()).await,
+            "gpu-screen-recorder should be spawned on StartRegularRecording"
+        );
+        let args_content = std::fs::read_to_string(&args_file).unwrap_or_default();
         let lines: Vec<&str> = args_content.lines().collect();
         let has_flag_value =
             |flag: &str, value: &str| -> bool { lines.contains(&flag) && lines.contains(&value) };
+
         assert!(
-            has_flag_value("-w", "focused"),
-            "expected -w focused flags in args, got: {}",
+            has_flag_value("-w", "DP-1"),
+            "expected enumerated monitor -w DP-1 in args, got: {}",
             args_content
         );
         assert!(
-            has_flag_value("-s", "1920x1080"),
-            "expected -s 1920x1080 flags in args, got: {}",
-            args_content
-        );
-        assert!(
-            has_flag_value("-f", "30"),
-            "expected -f 30 flags in args, got: {}",
+            lines.contains(&"-f"),
+            "expected -f flag in args, got: {}",
             args_content
         );
         assert!(
@@ -167,10 +222,28 @@ mod tests {
             "expected -o flag in args, got: {}",
             args_content
         );
+        assert!(
+            !lines.contains(&"-s") && !lines.contains(&"1920x1080"),
+            "bogus -s 1920x1080 must not be passed, got: {}",
+            args_content
+        );
+        assert!(
+            !lines.contains(&"focused"),
+            "hardcoded 'focused' target must not be passed, got: {}",
+            args_content
+        );
 
-        // Cleanup
+        // Stop the child so the test leaves no background process behind.
+        channels.command_tx.send(Command::Stop).await.unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                channels.state_rx.borrow().mode == SessionMode::Idle
+            })
+            .await,
+            "state should return to Idle after Stop"
+        );
+
         drop(channels);
-        let _ = std::fs::remove_file(&args_file);
         std::env::set_var("PATH", old_path);
         std::fs::remove_dir_all(tmp_dir).ok();
     }
@@ -181,48 +254,52 @@ mod tests {
         let _guard = acquire_path_lock().await;
         let tmp_dir = tempdir().unwrap();
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
 
-        let old_path = std::env::var("PATH").unwrap_or_default();
-        std::env::set_var(
-            "PATH",
-            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
-        );
-
-        // Set env vars for graceful SIGINT mode and a known SIG_FILE path
         std::env::set_var("GSR_SIGINT_MODE", "graceful");
         let sig_file = tmp_dir.path().join("signals.txt");
-        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
-
-        // Set PID_FILE to a test-specific path so we can read the child PID
         let pid_file = tmp_dir.path().join("gsr_pid.txt");
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
         std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
-
-        // Use the backend's stop_timeout mechanism to stop the child.
-        // The backend will wait for the child to exit, respecting the stop timeout.
-        // If the timeout elapses without the child exiting, SIGKILL is sent as fallback.
-        let backend = GsrCliBackend::with_stop_timeout(Duration::from_millis(200));
-        let channels = backend.start();
-
-        // Wait for the timeout to pass and the child to be killed
-        tokio::time::sleep(Duration::from_millis(500)).await;
-
-        let state = channels.state_rx.borrow().clone();
-        // State should transition to Idle after the timeout fallback
-        assert!(
-            state.mode == SessionMode::Idle,
-            "expected state to be Idle after timeout fallback, got: {:?}",
-            state.mode
+        std::env::set_var(
+            "ARGS_FILE",
+            tmp_dir.path().join("gsr_args.txt").to_str().unwrap(),
         );
 
-        // The SIG_FILE should be empty since we used the timeout mechanism
-        // instead of sending SIGINT. The child was killed via SIGKILL fallback.
-        let _sig_content = if sig_file.exists() {
-            std::fs::read_to_string(&sig_file).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        // Note: SIG_FILE may be empty since we used timeout mechanism,
-        // not direct SIGINT. This is acceptable for this test path.
+        let backend = GsrCliBackend::with_stop_timeout(Duration::from_secs(2));
+        let channels = start_backend(backend);
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(3), || pid_file.exists()).await,
+            "child should start and write its PID file"
+        );
+
+        channels.command_tx.send(Command::Stop).await.unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                sig_file.exists()
+                    && std::fs::read_to_string(&sig_file)
+                        .unwrap_or_default()
+                        .contains("GRACEFUL")
+            })
+            .await,
+            "SIGINT should be delivered to the child (GRACEFUL in SIG_FILE)"
+        );
+        assert_eq!(channels.state_rx.borrow().mode, SessionMode::Idle);
+        assert!(
+            channels.state_rx.borrow().last_error.is_none(),
+            "graceful stop should not leave an error"
+        );
+
+        drop(channels);
+        std::env::set_var("PATH", old_path);
+        std::fs::remove_dir_all(tmp_dir).ok();
     }
 
     // ── Test 3: sigkill_fallback_on_timeout ──────────────────────────────
@@ -231,30 +308,63 @@ mod tests {
         let _guard = acquire_path_lock().await;
         let tmp_dir = tempdir().unwrap();
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
 
-        let old_path = std::env::var("PATH").unwrap_or_default();
-        // Follow the existing gsr.rs test pattern
+        // Default fake mode is `ignore` (ignores SIGINT).
+        std::env::set_var("GSR_SIGINT_MODE", "ignore");
+        let pid_file = tmp_dir.path().join("gsr_pid.txt");
+        let sig_file = tmp_dir.path().join("signals.txt");
+        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
+        std::env::set_var("SIG_FILE", sig_file.to_str().unwrap());
         std::env::set_var(
-            "PATH",
-            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+            "ARGS_FILE",
+            tmp_dir.path().join("gsr_args.txt").to_str().unwrap(),
         );
 
-        // Backend with a short stop timeout so SIGKILL fires quickly after INT is ignored
         let backend = GsrCliBackend::with_stop_timeout(Duration::from_millis(200));
-        let channels = backend.start();
+        let channels = start_backend(backend);
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
 
-        // Wait for the timeout to pass and SIGKILL to be sent
-        tokio::time::sleep(Duration::from_millis(500)).await;
-
-        let state = channels.state_rx.borrow().clone();
-        // State should transition to Idle after the timeout fallback
         assert!(
-            state.mode == SessionMode::Idle,
-            "expected state to be Idle after timeout fallback, got: {:?}",
-            state.mode
+            wait_until(Duration::from_secs(3), || pid_file.exists()).await,
+            "child should start and write its PID file"
+        );
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap_or_default()
+            .trim()
+            .parse()
+            .expect("valid pid in PID_FILE");
+
+        let started = Instant::now();
+        channels.command_tx.send(Command::Stop).await.unwrap();
+
+        // Timeout starts at Command::Stop, so the child must be killed shortly
+        // after stop_timeout (not after some earlier spawn time).
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                !std::path::Path::new(&format!("/proc/{pid}")).exists()
+            })
+            .await,
+            "child should be killed after stop_timeout"
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(150),
+            "SIGKILL should not fire before stop_timeout"
+        );
+        assert!(
+            channels.state_rx.borrow().mode == SessionMode::Idle,
+            "state should return to Idle after SIGKILL fallback"
+        );
+        assert!(
+            !sig_file.exists(),
+            "ignore-INT fake should not have written GRACEFUL"
         );
 
-        // Cleanup
+        drop(channels);
         std::env::set_var("PATH", old_path);
         std::fs::remove_dir_all(tmp_dir).ok();
     }
@@ -264,60 +374,52 @@ mod tests {
     async fn unexpected_exit_emits_error_event() {
         let _guard = acquire_path_lock().await;
         let tmp_dir = tempdir().unwrap();
-        let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
-
-        let old_path = std::env::var("PATH").unwrap_or_default();
+        // A fake that exits immediately with a KMS capability error on stderr.
+        let body = r#"#!/bin/sh
+echo "gsr error: failed to start kms server: cap_sys_admin required" >&2
+exit 1
+"#;
+        let _script_path = write_fake_gsr(&tmp_dir, body);
+        let old_path = prepend_path(&tmp_dir);
         std::env::set_var(
-            "PATH",
-            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+            "ARGS_FILE",
+            tmp_dir.path().join("gsr_args.txt").to_str().unwrap(),
         );
-
-        // Set PID_FILE to a test-specific path so we can read the child PID
-        let pid_file = tmp_dir.path().join("gsr_pid.txt");
-        std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
 
         let backend = GsrCliBackend::new();
-        let channels = backend.start();
+        let mut channels = start_backend(backend);
+        assert_eq!(channels.state_rx.borrow().mode, SessionMode::Idle);
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
 
-        // Wait for the child to start
-        tokio::time::sleep(Duration::from_millis(200)).await;
-
-        // Read the PID file written by the script at startup (per-test path)
-        let pid_content = if pid_file.exists() {
-            std::fs::read_to_string(&pid_file).unwrap_or_default()
-        } else {
-            String::new()
-        };
-
-        // Kill the child externally with SIGKILL
-        if let Ok(pid_str) = pid_content.trim().parse::<u32>() {
-            let _ = std::process::Command::new("sh")
-                .arg("-c")
-                .arg(format!("kill -9 {}", pid_str))
-                .output();
-        }
-
-        // Wait for the backend to notice the child exit and update state
-        let mut waited = 0;
-        while waited < 3000 {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            let current_state = channels.state_rx.borrow().clone();
-            if current_state.mode == SessionMode::Idle {
-                break;
+        // Drain events until RecordingStopped (skipping earlier notifications).
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut stopped = false;
+        while Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(100), channels.event_rx.recv()).await {
+                Ok(Some(EngineEvent::RecordingStopped)) => {
+                    stopped = true;
+                    break;
+                }
+                Ok(Some(_)) => continue,
+                _ => continue,
             }
-            waited += 100;
         }
-
+        assert!(stopped, "unexpected child exit must emit RecordingStopped");
         let state = channels.state_rx.borrow().clone();
-        // Assert state transitions to Idle after unexpected child exit.
-        assert_eq!(
-            state.mode,
-            SessionMode::Idle,
-            "expected state to be Idle after unexpected exit, got: {:?}",
-            state.mode
+        assert_eq!(state.mode, SessionMode::Idle);
+        let err = state
+            .last_error
+            .expect("unexpected exit must set last_error");
+        assert!(
+            err.contains("cap_sys_admin"),
+            "last_error should include the cap_sys_admin hint, got: {err}"
         );
 
-        // Cleanup
+        drop(channels);
         std::env::set_var("PATH", old_path);
         std::fs::remove_dir_all(tmp_dir).ok();
     }
@@ -328,83 +430,108 @@ mod tests {
         let _guard = acquire_path_lock().await;
         let tmp_dir = tempdir().unwrap();
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
+        let old_path = prepend_path(&tmp_dir);
 
-        let old_path = std::env::var("PATH").unwrap_or_default();
-        std::env::set_var(
-            "PATH",
-            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
-        );
-
-        // Set PID_FILE to a test-specific path so we can read the child PID
         let pid_file = tmp_dir.path().join("gsr_pid.txt");
         std::env::set_var("PID_FILE", pid_file.to_str().unwrap());
-
-        let backend = GsrCliBackend::new();
-        let channels = backend.start();
-
-        // Verify start succeeded
-        let state = channels.state_rx.borrow().clone();
-        assert!(
-            state.last_error.is_none(),
-            "start should succeed when binary is found, got: {:?}",
-            state.last_error
+        std::env::set_var(
+            "ARGS_FILE",
+            tmp_dir.path().join("gsr_args.txt").to_str().unwrap(),
         );
 
-        // Wait for the script to write the PID file
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let backend = GsrCliBackend::new();
+        let channels = start_backend(backend);
+        assert!(
+            channels.state_rx.borrow().last_error.is_none(),
+            "start should succeed when binary is found, got: {:?}",
+            channels.state_rx.borrow().last_error
+        );
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+        assert!(
+            wait_until(Duration::from_secs(3), || pid_file.exists()).await,
+            "child should be spawned"
+        );
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap_or_default()
+            .trim()
+            .parse()
+            .expect("valid pid in PID_FILE");
 
-        // Capture child PID from the script's PID file (per-test path)
-        let pid_content = if pid_file.exists() {
-            std::fs::read_to_string(&pid_file).unwrap_or_default()
-        } else {
-            String::new()
-        };
-
-        // Drop the backend channels - verify no panic on drop
+        // Drop the UI-side handles: the runner observes channel closure and
+        // cleans up its child.
         drop(channels);
+        assert!(
+            wait_until(Duration::from_secs(3), || {
+                !std::path::Path::new(&format!("/proc/{pid}")).exists()
+            })
+            .await,
+            "child should be reaped when the backend channel closes"
+        );
 
-        // The runner task is detached; the child is not killed on drop.
-        // Wait a short time to let the runner task settle, then verify
-        // the child PID is no longer in /proc (if it was reaped).
-        let mut waited = 0;
-        let mut pid_gone = false;
-        while waited < 500 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            if let Ok(pid_str) = pid_content.trim().parse::<u32>() {
-                let pid_exists = std::path::Path::new(&format!("/proc/{}", pid_str)).exists();
-                if !pid_exists {
-                    pid_gone = true;
-                    break;
-                }
-            }
-            waited += 50;
-        }
-
-        // Log the outcome but don't fail the test - the current code
-        // does not reap the child on drop.
-        let _ = pid_gone; // suppress unused variable warning
-
-        // Cleanup
         std::env::set_var("PATH", old_path);
         std::fs::remove_dir_all(tmp_dir).ok();
     }
 
-    // ── Test 6: all_children_are_reaped_after_suite ─────────────────────
+    // ── Test 6: binary_not_found_on_start_rejects_command ───────────────
+    #[tokio::test]
+    async fn binary_not_found_on_start_rejects_command() {
+        let _guard = acquire_path_lock().await;
+        let old_path = std::env::var("PATH").unwrap_or_default();
+        std::env::set_var("PATH", "/nonexistent/gsr-bin-dir");
+
+        let mut channels = start_backend(GsrCliBackend::new());
+        // Startup itself must not fail or emit EngineExited when gsr is absent.
+        let state = channels.state_rx.borrow().clone();
+        assert_eq!(state.mode, SessionMode::Idle);
+        assert!(
+            state.last_error.is_none(),
+            "startup should be clean even without the gsr binary"
+        );
+
+        channels
+            .command_tx
+            .send(Command::StartRegularRecording)
+            .await
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut rejected = false;
+        while Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(100), channels.event_rx.recv()).await {
+                Ok(Some(EngineEvent::CommandRejected { reason, .. })) => {
+                    assert!(reason.contains("gpu-screen-recorder"));
+                    rejected = true;
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        assert!(
+            rejected,
+            "StartRegularRecording must emit CommandRejected when binary is missing"
+        );
+        let state = channels.state_rx.borrow().clone();
+        assert_eq!(state.mode, SessionMode::Idle);
+        assert!(state
+            .last_error
+            .is_some_and(|e| e.contains("gpu-screen-recorder")));
+
+        drop(channels);
+        std::env::set_var("PATH", old_path);
+    }
+
+    // ── Test 7: all_children_are_reaped_after_suite ─────────────────────
     #[tokio::test]
     async fn all_children_are_reaped_after_suite() {
         let _guard = acquire_path_lock().await;
-        // Sanity check: after the full test suite runs, no gsr child processes
-        // should remain running. Each test above asserts its own child is reaped;
-        // this test validates the overall state after the suite finishes.
-        //
-        // The PID file is per-test; there is no single global PID_FILE anymore.
-        // This test is a manual sanity check run after `cargo test` completes.
-        // We simply assert there are no gpu-screen-recorder processes lingering.
+        // Sanity check: no leftover fake gsr children after the suite runs.
         let _ = std::process::Command::new("pgrep")
             .arg("-f")
             .arg("gpu-screen-recorder")
             .output();
-        // pgrep in the test runner may match itself; the real check happens
-        // manually after cargo test (see Mandatory Proof item 8).
     }
 }

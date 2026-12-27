@@ -9,6 +9,7 @@ publish = false
 tokio = { version = "1", features = ["sync", "process", "io-util", "rt", "time"] }
 thiserror = "1"
 chrono = "0.4"
+tracing = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
