@@ -167,6 +167,19 @@ fn spawn_backend_tasks(backend: MockBackend) -> BackendHandles {
 }
 
 /// Spawn the native `GsrCliBackend` and return its channel handles.
+fn gsr_options_from_config(
+    cfg: &vesper_config::VesperConfig,
+) -> vesper_core::gsr::GsrRecordingOptions {
+    vesper_core::gsr::GsrRecordingOptions {
+        output_dir: cfg.output.dir.clone(),
+        container: cfg.output.container.clone(),
+        fps: cfg.recording.fps,
+        pc_audio: cfg.audio.pc_audio,
+        microphone_enabled: cfg.audio.microphone_enabled,
+        microphone: cfg.audio.microphone.clone(),
+    }
+}
+
 fn spawn_gsr_backend_tasks(backend: vesper_core::gsr::GsrCliBackend) -> BackendHandles {
     let channels = backend.start();
     tokio::spawn(channels.runner.run());
@@ -294,6 +307,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "backend resolved"
     );
 
+    let gsr_options_arc = Arc::new(Mutex::new(gsr_options_from_config(&config)));
+
     // Backend handles depend on the selection. The default fallback to mock
     // (no explicit selection, native gsr absent) logs the warning so the
     // user sees it in the terminal before the window opens.
@@ -309,7 +324,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             spawn_backend_tasks(mock)
         }
-        BackendSelection::Gsr => spawn_gsr_backend_tasks(vesper_core::gsr::GsrCliBackend::new()),
+        BackendSelection::Gsr => spawn_gsr_backend_tasks(
+            vesper_core::gsr::GsrCliBackend::new()
+                .with_shared_options(Arc::clone(&gsr_options_arc)),
+        ),
     };
     // Re-bind mock (if unused above) so it can be dropped cleanly.
     let _ = mock;
@@ -480,6 +498,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Handle control value changes
     {
         let config_arc = config_arc.clone();
+        let gsr_options_arc = gsr_options_arc.clone();
         let config_path = config_path_arc.clone();
         let panels_arc = panels_arc.clone();
         let controls_model = controls_model.clone();
@@ -553,6 +572,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                         set_control_value(&controls_model, key, &current);
                     }
                     return;
+                }
+                if let Ok(mut opts) = gsr_options_arc.lock() {
+                    *opts = gsr_options_from_config(&cfg);
                 }
             }
 
