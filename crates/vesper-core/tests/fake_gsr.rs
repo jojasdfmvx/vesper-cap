@@ -4,8 +4,8 @@
 //! the real binary's protocol behavior in headless CI. The script records
 //! invocation args, responds to `--version`, `--list-monitors`, and
 //! `--list-audio-devices`, and handles SIGINT for graceful shutdown testing.
-use std::time::Duration;
 use std::os::unix::fs::PermissionsExt as UnixPerms;
+use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Mutex;
 
@@ -100,10 +100,10 @@ pub fn write_fake_gsr(dir: &TempDir, body: &str) -> std::path::PathBuf {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use vesper_core::SessionMode;
+    use tempfile::tempdir;
     use vesper_core::gsr::GsrCliBackend;
     use vesper_core::RecorderBackend;
-    use tempfile::tempdir;
+    use vesper_core::SessionMode;
 
     // ── Test 1: spawn_passes_expected_cli_flags ─────────────────────────
     #[tokio::test]
@@ -114,7 +114,10 @@ mod tests {
 
         let old_path = std::env::var("PATH").unwrap_or_default();
         // Follow the same pattern as existing gsr.rs tests
-        std::env::set_var("PATH", format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path));
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
 
         // Set ARGS_FILE to a known location within the test's temp dir
         let args_file = tmp_dir.path().join("gsr_args.txt");
@@ -137,9 +140,8 @@ mod tests {
         // The script writes each argument on its own line, so check for the
         // flag tokens individually (they appear as separate lines).
         let lines: Vec<&str> = args_content.lines().collect();
-        let has_flag_value = |flag: &str, value: &str| -> bool {
-            lines.contains(&flag) && lines.contains(&value)
-        };
+        let has_flag_value =
+            |flag: &str, value: &str| -> bool { lines.contains(&flag) && lines.contains(&value) };
         assert!(
             has_flag_value("-w", "focused"),
             "expected -w focused flags in args, got: {}",
@@ -181,7 +183,10 @@ mod tests {
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
 
         let old_path = std::env::var("PATH").unwrap_or_default();
-        std::env::set_var("PATH", format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path));
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
 
         // Set env vars for graceful SIGINT mode and a known SIG_FILE path
         std::env::set_var("GSR_SIGINT_MODE", "graceful");
@@ -229,7 +234,10 @@ mod tests {
 
         let old_path = std::env::var("PATH").unwrap_or_default();
         // Follow the existing gsr.rs test pattern
-        std::env::set_var("PATH", format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path));
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
 
         // Backend with a short stop timeout so SIGKILL fires quickly after INT is ignored
         let backend = GsrCliBackend::with_stop_timeout(Duration::from_millis(200));
@@ -259,7 +267,10 @@ mod tests {
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
 
         let old_path = std::env::var("PATH").unwrap_or_default();
-        std::env::set_var("PATH", format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path));
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
 
         // Set PID_FILE to a test-specific path so we can read the child PID
         let pid_file = tmp_dir.path().join("gsr_pid.txt");
@@ -279,7 +290,7 @@ mod tests {
         };
 
         // Kill the child externally with SIGKILL
-        if let Some(pid_str) = pid_content.trim().parse::<u32>().ok() {
+        if let Ok(pid_str) = pid_content.trim().parse::<u32>() {
             let _ = std::process::Command::new("sh")
                 .arg("-c")
                 .arg(format!("kill -9 {}", pid_str))
@@ -300,7 +311,8 @@ mod tests {
         let state = channels.state_rx.borrow().clone();
         // Assert state transitions to Idle after unexpected child exit.
         assert_eq!(
-            state.mode, SessionMode::Idle,
+            state.mode,
+            SessionMode::Idle,
             "expected state to be Idle after unexpected exit, got: {:?}",
             state.mode
         );
@@ -318,7 +330,10 @@ mod tests {
         let _script_path = write_fake_gsr(&tmp_dir, FAKE_GSR);
 
         let old_path = std::env::var("PATH").unwrap_or_default();
-        std::env::set_var("PATH", format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path));
+        std::env::set_var(
+            "PATH",
+            format!("{}/:{}", tmp_dir.path().to_str().unwrap(), old_path),
+        );
 
         // Set PID_FILE to a test-specific path so we can read the child PID
         let pid_file = tmp_dir.path().join("gsr_pid.txt");
@@ -355,7 +370,7 @@ mod tests {
         let mut pid_gone = false;
         while waited < 500 {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            if let Some(pid_str) = pid_content.trim().parse::<u32>().ok() {
+            if let Ok(pid_str) = pid_content.trim().parse::<u32>() {
                 let pid_exists = std::path::Path::new(&format!("/proc/{}", pid_str)).exists();
                 if !pid_exists {
                     pid_gone = true;
