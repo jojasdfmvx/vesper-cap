@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- Live audio capture (`-a`) and `VesperConfig` option wiring into `GsrCliBackend` (#50).
+- Replay buffer mode (`--replay-buffer=<secs>`, `-r <secs> -o <output_dir>`, `SIGUSR1` save) with `EngineEvent::ReplaySaved` and `CommandRejected` status banner updates (#52).
+- `README.md` Replay Buffer usage section (#52).
+- Integration tests in `fake_gsr.rs` covering `-a` audio flags, `-r` replay buffer, `SIGUSR1` save path emission, and `ReplaySave` rejection in regular mode (#53).
+
+### Fixed
+- Vertically center the `REC` badge in the header layout (#51).
+- Disable the `SAVE` button in regular (non-replay) recording mode via `replay-buffer-enabled` (#52).
+
+### Security
+- Documented `deny.toml` ignore for upstream transitive advisory `RUSTSEC-2026-0724` (`zbus 5.19.0` via `slint 1.19.1`; no compatible `5.x` patch available yet) (#50).
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
