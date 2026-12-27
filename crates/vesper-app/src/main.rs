@@ -167,6 +167,17 @@ fn spawn_backend_tasks(backend: MockBackend) -> BackendHandles {
 }
 
 /// Spawn the native `GsrCliBackend` and return its channel handles.
+fn parse_replay_buffer_secs() -> u32 {
+    for arg in std::env::args().skip(1) {
+        if let Some(val) = arg.strip_prefix("--replay-buffer=") {
+            if let Ok(secs) = val.parse::<u32>() {
+                return secs;
+            }
+        }
+    }
+    0
+}
+
 fn gsr_options_from_config(
     cfg: &vesper_config::VesperConfig,
 ) -> vesper_core::gsr::GsrRecordingOptions {
@@ -177,6 +188,7 @@ fn gsr_options_from_config(
         pc_audio: cfg.audio.pc_audio,
         microphone_enabled: cfg.audio.microphone_enabled,
         microphone: cfg.audio.microphone.clone(),
+        replay_buffer_secs: parse_replay_buffer_secs(),
     }
 }
 
@@ -678,9 +690,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     // Event consumer task
     let mut event_rx_task = event_rx;
+    let ui_handle_events = ui_handle.clone();
     tokio::spawn(async move {
         while let Some(event) = event_rx_task.recv().await {
             tracing::debug!(?event, "engine event");
+            match event {
+                EngineEvent::ReplaySaved { path } => {
+                    let display = std::path::Path::new(&path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&path)
+                        .to_string();
+                    let _ = ui_handle_events.upgrade_in_event_loop(move |ui| {
+                        ui.set_banner_message(format!("Replay saved: {display}").into());
+                    });
+                }
+                EngineEvent::CommandRejected { reason, .. } => {
+                    let _ = ui_handle_events.upgrade_in_event_loop(move |ui| {
+                        ui.set_banner_message(reason.into());
+                    });
+                }
+                _ => {}
+            }
         }
     });
 

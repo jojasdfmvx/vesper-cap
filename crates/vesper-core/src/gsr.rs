@@ -30,6 +30,8 @@ pub struct GsrRecordingOptions {
     pub microphone_enabled: bool,
     /// Selected microphone device ID (`"default"` maps to `"default_input"`).
     pub microphone: String,
+    /// Replay buffer duration in seconds (`0` = regular recording mode).
+    pub replay_buffer_secs: u32,
 }
 
 impl Default for GsrRecordingOptions {
@@ -41,6 +43,7 @@ impl Default for GsrRecordingOptions {
             pc_audio: true,
             microphone_enabled: false,
             microphone: "default_input".to_string(),
+            replay_buffer_secs: 0,
         }
     }
 }
@@ -150,6 +153,14 @@ impl GsrCliBackend {
     pub fn with_microphone(self, microphone: impl Into<String>) -> Self {
         if let Ok(mut opts) = self.options.lock() {
             opts.microphone = microphone.into();
+        }
+        self
+    }
+
+    /// Set the replay buffer duration in seconds (`0` = regular recording mode).
+    pub fn with_replay_buffer_secs(self, secs: u32) -> Self {
+        if let Ok(mut opts) = self.options.lock() {
+            opts.replay_buffer_secs = secs;
         }
         self
     }
@@ -278,6 +289,41 @@ fn send_sigint(pid: u32) {
         .status();
 }
 
+fn send_sigusr1(pid: u32) {
+    let _ = Command::new("kill")
+        .args(["-USR1", &pid.to_string()])
+        .status();
+}
+
+/// Build CLI arguments for `gpu-screen-recorder`.
+///
+/// When `opts.replay_buffer_secs > 0`, launches in replay-buffer mode
+/// (`-r <secs> -o <output_dir>`); otherwise launches regular recording
+/// (`-o <output_file>`).
+pub fn build_gsr_args(target: &str, opts: &GsrRecordingOptions, output_path: &str) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-w".to_string(),
+        target.to_string(),
+        "-f".to_string(),
+        opts.fps.to_string(),
+        "-c".to_string(),
+        opts.container.clone(),
+    ];
+    if let Some(audio_spec) =
+        resolve_audio_spec(opts.pc_audio, opts.microphone_enabled, &opts.microphone)
+    {
+        args.push("-a".to_string());
+        args.push(audio_spec);
+    }
+    if opts.replay_buffer_secs > 0 {
+        args.push("-r".to_string());
+        args.push(opts.replay_buffer_secs.to_string());
+    }
+    args.push("-o".to_string());
+    args.push(output_path.to_string());
+    args
+}
+
 fn format_error_with_hint(stderr_tail: &str, fallback: String) -> String {
     if let Some(hint) = detect_kms_server_error(stderr_tail) {
         return hint.to_string();
@@ -315,6 +361,7 @@ async fn run_gsr_lifecycle(
     options: Arc<Mutex<GsrRecordingOptions>>,
 ) {
     let mut active_child: Option<tokio::process::Child> = None;
+    let mut active_replay_mode = false;
     let mut stderr_buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
 
     loop {
@@ -322,6 +369,7 @@ async fn run_gsr_lifecycle(
             tokio::select! {
                 status = child.wait() => {
                     active_child = None;
+                    active_replay_mode = false;
                     let tail = stderr_buf.lock().map(|s| s.clone()).unwrap_or_default();
                     let exit_msg = match status {
                         Ok(s) if s.success() => None,
@@ -356,6 +404,7 @@ async fn run_gsr_lifecycle(
                             if let Some(mut c) = active_child.take() {
                                 stop_child(&mut c, stop_timeout).await;
                             }
+                            active_replay_mode = false;
                             let tail = stderr_buf.lock().map(|s| s.clone()).unwrap_or_default();
                             let mut st = state_tx.borrow().clone();
                             st.mode = SessionMode::Idle;
@@ -378,10 +427,20 @@ async fn run_gsr_lifecycle(
                             });
                         }
                         EngineCommand::SaveReplay { .. } | EngineCommand::ReplaySave => {
-                            let _ = event_tx.try_send(EngineEvent::CommandRejected {
-                                command_type: "SaveReplay".into(),
-                                reason: "replay buffer is not enabled in v0.2".into(),
-                            });
+                            if !active_replay_mode {
+                                let _ = event_tx.try_send(EngineEvent::CommandRejected {
+                                    command_type: "SaveReplay".into(),
+                                    reason: "replay buffer not active (start with --replay-buffer=<secs>)".into(),
+                                });
+                            } else if let Some(pid) = active_child.as_ref().and_then(|c| c.id()) {
+                                tracing::info!(pid, "sending SIGUSR1 to save replay buffer");
+                                send_sigusr1(pid);
+                            } else {
+                                let _ = event_tx.try_send(EngineEvent::CommandRejected {
+                                    command_type: "SaveReplay".into(),
+                                    reason: "active replay process has no PID".into(),
+                                });
+                            }
                         }
                     }
                 }
@@ -433,35 +492,54 @@ async fn run_gsr_lifecycle(
                     };
 
                     let target = resolve_monitor_target().await;
-                    let fps_str = opts.fps.to_string();
-                    let out_str = resolved_path.to_string_lossy().to_string();
-                    let mut args: Vec<String> = vec![
-                        "-w".to_string(),
-                        target,
-                        "-f".to_string(),
-                        fps_str,
-                        "-c".to_string(),
-                        opts.container.clone(),
-                    ];
-                    if let Some(audio_spec) =
-                        resolve_audio_spec(opts.pc_audio, opts.microphone_enabled, &opts.microphone)
-                    {
-                        args.push("-a".to_string());
-                        args.push(audio_spec);
-                    }
-                    args.push("-o".to_string());
-                    args.push(out_str);
-                    tracing::info!(binary = %binary_path.display(), args = ?args, "spawning gpu-screen-recorder");
+                    let is_replay = opts.replay_buffer_secs > 0;
+                    let out_str = if is_replay {
+                        resolved_path
+                            .parent()
+                            .unwrap_or(resolved_path.as_path())
+                            .to_string_lossy()
+                            .to_string()
+                    } else {
+                        resolved_path.to_string_lossy().to_string()
+                    };
+                    let args = build_gsr_args(&target, &opts, &out_str);
+                    tracing::info!(binary = %binary_path.display(), args = ?args, replay = is_replay, "spawning gpu-screen-recorder");
 
                     let mut spawn_cmd = tokio::process::Command::new(&binary_path);
                     spawn_cmd
                         .args(args)
-                        .stdout(Stdio::null())
+                        .stdout(if is_replay {
+                            Stdio::piped()
+                        } else {
+                            Stdio::null()
+                        })
                         .stderr(Stdio::piped())
                         .kill_on_drop(true);
 
                     match spawn_cmd.spawn() {
                         Ok(mut child) => {
+                            active_replay_mode = is_replay;
+                            if is_replay {
+                                if let Some(stdout) = child.stdout.take() {
+                                    let state_tx_out = state_tx.clone();
+                                    let event_tx_out = event_tx.clone();
+                                    tokio::spawn(async move {
+                                        let mut lines = BufReader::new(stdout).lines();
+                                        while let Ok(Some(line)) = lines.next_line().await {
+                                            let saved = line.trim().to_string();
+                                            if saved.is_empty() {
+                                                continue;
+                                            }
+                                            tracing::info!(target: "gsr", path = %saved, "replay buffer saved");
+                                            let mut st = state_tx_out.borrow().clone();
+                                            st.last_saved_path = Some(saved.clone());
+                                            let _ = state_tx_out.send(st);
+                                            let _ = event_tx_out
+                                                .try_send(EngineEvent::ReplaySaved { path: saved });
+                                        }
+                                    });
+                                }
+                            }
                             stderr_buf = Arc::new(Mutex::new(String::new()));
                             if let Some(stderr) = child.stderr.take() {
                                 let buf_clone = Arc::clone(&stderr_buf);
@@ -515,7 +593,7 @@ async fn run_gsr_lifecycle(
                 EngineCommand::SaveReplay { .. } | EngineCommand::ReplaySave => {
                     let _ = event_tx.try_send(EngineEvent::CommandRejected {
                         command_type: "SaveReplay".into(),
-                        reason: "replay buffer is not enabled in v0.2".into(),
+                        reason: "no active replay buffer session".into(),
                     });
                 }
             }
@@ -583,5 +661,26 @@ mod audio_tests {
             Some("default_output|alsa_input.test".to_string())
         );
         assert_eq!(resolve_audio_spec(false, false, "default"), None);
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn build_gsr_args_regular_vs_replay() {
+        let mut opts = GsrRecordingOptions::default();
+        let regular = build_gsr_args("VGA-1", &opts, "/tmp/out.mkv");
+        assert!(regular.contains(&"-o".to_string()));
+        assert!(regular.contains(&"/tmp/out.mkv".to_string()));
+        assert!(!regular.contains(&"-r".to_string()));
+
+        opts.replay_buffer_secs = 30;
+        let replay = build_gsr_args("VGA-1", &opts, "/tmp/replays");
+        let r_idx = replay.iter().position(|a| a == "-r").expect("-r missing");
+        assert_eq!(replay[r_idx + 1], "30");
+        let o_idx = replay.iter().position(|a| a == "-o").expect("-o missing");
+        assert_eq!(replay[o_idx + 1], "/tmp/replays");
     }
 }
