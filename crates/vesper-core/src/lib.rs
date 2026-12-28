@@ -27,7 +27,7 @@ pub use error::VesperError;
 pub use event::{Command, EngineEvent};
 pub use mock::{BackendChannels, BackendRunner, MockBackend, PreviewFrame, RecorderBackend};
 pub use panel::FeaturePanel;
-pub use panel_impl::{AudioPanel, CapturePanel};
+pub use panel_impl::{AudioPanel, CapturePanel, ReplayPanel, REPLAY_PRESET_SECS};
 pub use state::{AppState, SessionMode};
 
 // Re-exports for the app crate

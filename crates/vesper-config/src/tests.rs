@@ -300,3 +300,24 @@ fn replay_flag_overrides_config() {
     assert_eq!(replay.effective_secs(None), 30);
     assert_eq!(replay.effective_secs(Some(0)), 0);
 }
+
+#[test]
+fn replay_keys_map_get_and_set() {
+    let mut config = crate::VesperConfig::default();
+    for (key, path) in [
+        ("replay_enabled", "replay.enabled"),
+        ("replay_seconds", "replay.seconds"),
+    ] {
+        assert_eq!(crate::config_key_to_path(key), Some(path));
+        assert_eq!(crate::path_to_config_key(path), Some(key));
+    }
+    config.set_value("replay_enabled", "true").unwrap();
+    // A non-preset length is kept as is.
+    config.set_value("replay_seconds", "45").unwrap();
+    assert_eq!(config.get_value("replay_enabled").as_deref(), Some("true"));
+    assert_eq!(config.get_value("replay_seconds").as_deref(), Some("45"));
+    for bad in ["1", "86401", "abc"] {
+        assert!(config.set_value("replay_seconds", bad).is_err(), "{bad}");
+    }
+    assert_eq!(config.replay.seconds, 45);
+}

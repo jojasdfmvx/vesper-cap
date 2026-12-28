@@ -8,6 +8,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+pub use vesper_core::config::{DEFAULT_REPLAY_SECS, MAX_REPLAY_SECS, MIN_REPLAY_SECS};
 use vesper_core::RecordingConfig;
 
 use crate::error::ConfigError;
@@ -21,13 +22,6 @@ pub const SUPPORTED_VERSION: i32 = 1;
 pub const MIN_FPS: u32 = 1;
 /// Maximum supported frames-per-second value.
 pub const MAX_FPS: u32 = 240;
-
-/// Minimum replay buffer length accepted by `gpu-screen-recorder`.
-pub const MIN_REPLAY_SECS: u32 = 2;
-/// Maximum replay buffer length accepted by `gpu-screen-recorder`.
-pub const MAX_REPLAY_SECS: u32 = 86_400;
-/// Default replay buffer length.
-pub const DEFAULT_REPLAY_SECS: u32 = 30;
 
 /// Replay buffer settings (`[replay]`).
 #[derive(Debug, Clone, PartialEq, Eq)]

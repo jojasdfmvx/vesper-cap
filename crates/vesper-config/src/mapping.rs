@@ -15,9 +15,11 @@
 //! | `pc_audio`           | `audio.pc_audio`           |
 //! | `microphone_enabled` | `audio.microphone_enabled` |
 //! | `microphone`         | `audio.microphone`         |
+//! | `replay_enabled`     | `replay.enabled`           |
+//! | `replay_seconds`     | `replay.seconds`           |
 
 use crate::error::ConfigError;
-use crate::model::{VesperConfig, MAX_FPS, MIN_FPS};
+use crate::model::{VesperConfig, MAX_FPS, MAX_REPLAY_SECS, MIN_FPS, MIN_REPLAY_SECS};
 
 /// Map a control's stable `config_key` to its dotted TOML path.
 ///
@@ -31,6 +33,8 @@ pub fn config_key_to_path(key: &str) -> Option<&'static str> {
         "pc_audio" => Some("audio.pc_audio"),
         "microphone_enabled" => Some("audio.microphone_enabled"),
         "microphone" => Some("audio.microphone"),
+        "replay_enabled" => Some("replay.enabled"),
+        "replay_seconds" => Some("replay.seconds"),
         _ => None,
     }
 }
@@ -46,6 +50,8 @@ pub fn path_to_config_key(path: &str) -> Option<&'static str> {
         "audio.pc_audio" => Some("pc_audio"),
         "audio.microphone_enabled" => Some("microphone_enabled"),
         "audio.microphone" => Some("microphone"),
+        "replay.enabled" => Some("replay_enabled"),
+        "replay.seconds" => Some("replay_seconds"),
         _ => None,
     }
 }
@@ -64,6 +70,8 @@ impl VesperConfig {
             "pc_audio" => Some(self.audio.pc_audio.to_string()),
             "microphone_enabled" => Some(self.audio.microphone_enabled.to_string()),
             "microphone" => Some(self.audio.microphone.clone()),
+            "replay_enabled" => Some(self.replay.enabled.to_string()),
+            "replay_seconds" => Some(self.replay.seconds.to_string()),
             _ => None,
         }
     }
@@ -108,6 +116,21 @@ impl VesperConfig {
                     });
                 }
                 self.audio.microphone = value.to_string();
+            }
+            "replay_enabled" => {
+                self.replay.enabled = parse_bool(key, value)?;
+            }
+            "replay_seconds" => {
+                let seconds = parse_nonnegative(key, value)?;
+                if !(MIN_REPLAY_SECS..=MAX_REPLAY_SECS).contains(&seconds) {
+                    return Err(ConfigError::Validation {
+                        key: key.to_string(),
+                        message: format!(
+                            "replay seconds must be in {MIN_REPLAY_SECS}..={MAX_REPLAY_SECS}, found {seconds}"
+                        ),
+                    });
+                }
+                self.replay.seconds = seconds;
             }
             _ => {
                 return Err(ConfigError::Validation {
