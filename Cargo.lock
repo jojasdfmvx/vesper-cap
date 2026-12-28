@@ -5132,7 +5132,7 @@ version = "0.4.0"
 dependencies = [
  "serde",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "toml 0.8.23",
  "vesper-core",
 ]
@@ -5143,7 +5143,7 @@ version = "0.4.0"
 dependencies = [
  "chrono",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]

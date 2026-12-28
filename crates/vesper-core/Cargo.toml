@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 tokio = { version = "1", features = ["sync", "process", "io-util", "rt", "time"] }
-thiserror = "1"
+thiserror = "2"
 chrono = "0.4"
 tracing = "0.1"
 
