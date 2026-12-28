@@ -9,8 +9,9 @@ rasterizer (no X11/Wayland/xvfb required).
 |---|---|---|
 | `capture-idle.png` | CAPTURE (idle) | 0 |
 | `audio-idle.png` | AUDIO (idle) | 1 |
+| `replay-idle.png` | REPLAY BUFFER (idle, no preview) | 3 |
 
-Both goldens render the default idle state with the preview disabled
+Capture and Audio render the default idle state with the preview disabled
 (`"preview disabled (mock)"` placeholder). No animated mock gradient frames
 are rendered, so CI is deterministic.
 
@@ -21,13 +22,13 @@ The goldens are verified by the `all_goldens` test in
 is picked up by the existing `cargo test --all-targets` step in the CI `test`
 job. No new CI job is needed.
 
-- **Compare** (default): `cargo test --test goldens` — renders both panels,
+- **Compare** (default): `cargo test --test goldens` — renders all panels,
   compares against the committed PNGs, fails if ≥ 0.5 % of pixels differ.
   On failure an actual-render and a diff image are written to this directory
   as `<panel>-idle-actual.png` and `<panel>-idle-diff.png`, and a summary
   (mismatch %, paths) is printed. The CI `test` job uploads these files as
   the `golden-diffs` artifact when the job fails.
-- **Regenerate**: `UPDATE_GOLDENS=1 cargo test --test goldens` — renders both
+- **Regenerate**: `UPDATE_GOLDENS=1 cargo test --test goldens` — renders all
   panels and overwrites the PNGs in this directory.
 
 ## Determinism
@@ -43,7 +44,7 @@ CI) and does not depend on installed system fonts. Tab selection uses the
 When the UI layout or styling changes intentionally:
 
 1. Run `UPDATE_GOLDENS=1 cargo test --test goldens` locally.
-2. Review the new PNGs in this directory (`capture-idle.png`, `audio-idle.png`).
+2. Review the new PNGs in this directory (`capture-idle.png`, `audio-idle.png`, `replay-idle.png`).
 3. Commit the updated PNGs with the UI change.
 
 CI never sets `UPDATE_GOLDENS`, so it always compares against the committed

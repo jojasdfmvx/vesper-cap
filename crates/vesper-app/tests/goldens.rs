@@ -4,7 +4,7 @@
 //! the test target is skipped otherwise via `required-features` in
 //! `Cargo.toml`, reinforced by this `cfg` attribute.
 //!
-//! Two goldens: CAPTURE (idle, tab 0) and AUDIO (idle, tab 1).
+//! Three goldens: CAPTURE (tab 0), AUDIO (tab 1) and REPLAY (tab 3), all idle.
 //!
 //! UPDATE: `UPDATE_GOLDENS=1 cargo test --test goldens`
 //! COMPARE: `cargo test --test goldens`
@@ -201,6 +201,10 @@ fn run_golden_panel(
 
     set_idle_state(&ui);
     select_tab(&ui, tab_index);
+    // The Replay Buffer panel has no preview pane.
+    if panel == "replay" {
+        ui.set_show_preview(false);
+    }
 
     // Flush: let the renderer complete a frame before snapshotting.
     ui.window().request_redraw();
@@ -297,6 +301,10 @@ fn all_goldens() {
             None
         }
     };
+
+    if let Err(e) = run_golden_panel("replay", 3) {
+        failures.push(format!("replay: {e}"));
+    }
 
     // Cross-panel sanity check: the two idle screens must differ by more than
     // MIN_CROSS_PANEL_DIFF (1%) of pixels, driven by the tab-bar highlight.

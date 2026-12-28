@@ -321,3 +321,15 @@ fn replay_keys_map_get_and_set() {
     }
     assert_eq!(config.replay.seconds, 45);
 }
+
+#[test]
+fn replay_override_view() {
+    let stored = crate::ReplayConfig::default();
+    assert_eq!(stored.with_override(None), stored);
+    let on = stored.with_override(Some(45));
+    assert!(on.enabled);
+    assert_eq!(on.seconds, 45);
+    let off = on.with_override(Some(0));
+    assert!(!off.enabled);
+    assert_eq!(off.seconds, 45);
+}

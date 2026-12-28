@@ -4,6 +4,7 @@ mod skin;
 
 use skin::{load_skin, parse_hex_color};
 use slint::{Model, ModelRc, VecModel};
+use std::cell::Cell;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 use vesper_config::{default_config_path, load as load_config, save as save_config, VesperConfig};
 use vesper_core::{
     resolve_backend, AudioPanel, BackendSelection, CapturePanel, Command, DeviceOptions,
-    DropdownSource, EngineEvent, FeaturePanel, MockBackend, RecorderBackend,
+    DropdownSource, EngineEvent, FeaturePanel, MockBackend, RecorderBackend, ReplayPanel,
 };
 
 /// A fully resolved, renderable panel specification.
@@ -23,6 +24,8 @@ use vesper_core::{
 /// resolution.
 #[derive(Clone, Debug)]
 struct PanelSpec {
+    /// Tab index in the UI (`FeaturePanel::order`).
+    tab: usize,
     title: String,
     show_preview: bool,
     controls: Vec<PanelControl>,
@@ -41,6 +44,7 @@ impl PanelSpec {
             }
         }
         Self {
+            tab: panel.order(),
             title: panel.title().into(),
             show_preview: panel.show_preview(),
             controls: model
@@ -80,8 +84,54 @@ impl PanelSpec {
     }
 }
 
+/// Whether a control belongs to the Replay Buffer panel.
+fn is_replay_key(key: &str) -> bool {
+    matches!(key, "replay_enabled" | "replay_seconds")
+}
+
+/// Sync values as they apply to this session (`--replay-buffer` included).
+fn sync_session_values(
+    model: &VecModel<PanelControl>,
+    cfg: &vesper_config::VesperConfig,
+    replay_override: Option<u32>,
+) {
+    let mut view = cfg.clone();
+    view.replay = cfg.replay.with_override(replay_override);
+    sync_control_values(model, &view);
+}
+
+/// Move one step through dropdown options, wrapping at the ends.
+///
+/// A numeric value that is not listed (e.g. `45` seconds) moves to the
+/// nearest option in the requested direction.
+fn step_option(options: &[String], current: &str, forward: bool) -> String {
+    let len = options.len();
+    if len == 0 {
+        return current.to_string();
+    }
+    if let Some(i) = options.iter().position(|v| v == current) {
+        let next = if forward { i + 1 } else { i + len - 1 };
+        return options[next % len].clone();
+    }
+    let number = |v: &String| v.parse::<u32>().ok();
+    let nearest = current.parse::<u32>().ok().and_then(|cur| {
+        if forward {
+            options.iter().find(|v| number(v).is_some_and(|n| n > cur))
+        } else {
+            options.iter().rfind(|v| number(v).is_some_and(|n| n < cur))
+        }
+    });
+    let wrap = if forward { 0 } else { len - 1 };
+    nearest.unwrap_or(&options[wrap]).clone()
+}
+
 /// Human-readable label derived from a config key.
 fn prettify_key(key: &str) -> String {
+    match key {
+        "replay_enabled" => return "Enabled".to_string(),
+        "replay_seconds" => return "Duration (s)".to_string(),
+        _ => {}
+    }
     let parts: Vec<&str> = key.split('.').collect();
     let last = parts.last().copied().unwrap_or(key);
 
@@ -290,7 +340,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         audio_devices = device_options.audio_devices.len(),
         "device options resolved"
     );
-    let panels: Vec<Box<dyn FeaturePanel>> = vec![Box::new(CapturePanel), Box::new(AudioPanel)];
+    let panels: Vec<Box<dyn FeaturePanel>> = vec![
+        Box::new(CapturePanel),
+        Box::new(AudioPanel),
+        Box::new(ReplayPanel),
+    ];
     let panel_specs: Vec<PanelSpec> = {
         let mut sorted: Vec<_> = panels.iter().collect();
         sorted.sort_by_key(|p| p.order());
@@ -487,8 +541,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     ui.set_preview_enabled(initial_preview_enabled);
     let preview_enabled_flag = Arc::new(AtomicBool::new(initial_preview_enabled));
 
+    // `--replay-buffer` applies until the user edits a replay control.
+    let replay_override_cell = Rc::new(Cell::new(replay_override));
+
     // Handle tab selection
     {
+        let replay_override = replay_override_cell.clone();
         let panels_arc = panels_arc.clone();
         let config_arc = config_arc.clone();
         let controls_model = controls_model.clone();
@@ -499,11 +557,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             let _enter = _span.enter();
             tracing::info!("tab selected: {}", tab_index);
 
-            let idx = tab_index as usize;
-            if idx >= panels_arc.len() {
+            let Some(spec) = panels_arc.iter().find(|p| p.tab == tab_index as usize) else {
                 return;
-            }
-            let spec = &panels_arc[idx];
+            };
 
             if let Some(ui) = ui_handle.upgrade() {
                 controls_model.set_vec(spec.controls.clone());
@@ -512,7 +568,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
                 // Sync control values from config
                 let cfg = config_arc.lock().unwrap();
-                sync_control_values(&controls_model, &cfg);
+                sync_session_values(&controls_model, &cfg, replay_override.get());
             }
         });
     }
@@ -526,9 +582,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         let controls_model = controls_model.clone();
         let ui_handle_control = ui_handle.clone();
         let preview_enabled_flag = preview_enabled_flag.clone();
+        let replay_override = replay_override_cell.clone();
+        let state_rx = state_rx.clone();
         ui.on_control_changed(move |config_key, value| {
             let key = config_key.as_str();
             let action = value.as_str();
+
+            if is_replay_key(key) {
+                // Locked while a session is running: gsr cannot change it live.
+                if !matches!(
+                    state_rx.borrow().mode,
+                    vesper_core::state::SessionMode::Idle
+                        | vesper_core::state::SessionMode::Starting
+                ) {
+                    return;
+                }
+                // The user takes over from `--replay-buffer`.
+                if let Some(secs) = replay_override.take() {
+                    let mut cfg = config_arc.lock().unwrap();
+                    cfg.replay = cfg.replay.with_override(Some(secs));
+                }
+            }
 
             // Read current value from config first
             let current_value = {
@@ -561,18 +635,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                         opts
                     };
-                    if options.is_empty() {
-                        current_value
-                    } else if let Some(idx) = options.iter().position(|v| v == &current_value) {
-                        let next_idx = if action == "next" {
-                            (idx + 1) % options.len()
-                        } else {
-                            (idx + options.len() - 1) % options.len()
-                        };
-                        options[next_idx].clone()
-                    } else {
-                        options[0].clone()
-                    }
+                    step_option(&options, &current_value, action == "next")
                 }
                 "clicked" => {
                     // Button: just signal clicked, no value change
@@ -596,7 +659,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     return;
                 }
                 if let Ok(mut opts) = gsr_options_arc.lock() {
-                    *opts = gsr_options_from_config(&cfg, replay_override);
+                    *opts = gsr_options_from_config(&cfg, replay_override.get());
                 }
             }
 
@@ -610,6 +673,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // Push updated value back to UI (via shared model)
             set_control_value(&controls_model, key, &new_value);
+
+            // SAVE follows the replay setting without a restart
+            if is_replay_key(key) {
+                if let Some(ui) = ui_handle_control.upgrade() {
+                    let cfg = config_arc.lock().unwrap();
+                    ui.set_replay_buffer_enabled(cfg.replay.enabled);
+                }
+            }
 
             // Update Slint preview_enabled property when the toggle changes
             if key == "preview_enabled" {
@@ -806,6 +877,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn step_option_handles_unlisted_numbers() {
+        let presets: Vec<String> = ["15", "30", "60"].map(String::from).to_vec();
+        assert_eq!(step_option(&presets, "30", true), "60");
+        assert_eq!(step_option(&presets, "15", false), "60");
+        assert_eq!(step_option(&presets, "45", true), "60");
+        assert_eq!(step_option(&presets, "45", false), "30");
+        assert_eq!(step_option(&presets, "600", true), "15");
+        assert_eq!(step_option(&presets, "5", false), "60");
+        assert_eq!(step_option(&[], "45", true), "45");
+    }
 
     /// Plain `#[test]` (NOT `#[tokio::test]`) that exercises the same
     /// runtime/channel setup helper `main()` uses. Fails if runtime
