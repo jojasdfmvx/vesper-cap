@@ -59,8 +59,7 @@ The repository is a **three-crate workspace**:
 | **Known limitations** (detailed below). |
 
 > **Note:** v0.2 adds the real native `gpu-screen-recorder` CLI backend (`GsrCliBackend`)
-> alongside `MockBackend`. Live preview on the `gsr` backend and replay-save (`SAVE` button)
-> are not yet implemented.
+> alongside `MockBackend`. Live preview on the `gsr` backend is not yet implemented.
 
 ---
 
@@ -211,4 +210,14 @@ cargo run -p vesper-app --release -- --backend=gsr --replay-buffer=10
 - While active, `gpu-screen-recorder` maintains a rolling buffer (`-r <secs>`) and uses the configured output directory (`-o <output_dir>`).
 - Click **REC** to start the buffer, wait for at least a few seconds so a keyframe is available, then click **SAVE** to send `SIGUSR1` and save a clip (`Replay_YYYY-MM-DD_HH-MM-SS.<ext>` named by `gpu-screen-recorder`).
 - The saved path is reported via `EngineEvent::ReplaySaved` and displayed in the status banner.
-- In regular recording mode (`--replay-buffer` omitted or `0`), the **SAVE** button stays disabled.
+- In regular recording mode, the **SAVE** button stays disabled.
+
+The mode can also be set in `config.toml`:
+
+```toml
+[replay]
+enabled = true
+seconds = 30   # 2..=86400
+```
+
+`--replay-buffer` overrides the file for that run and is not saved; `0` turns replay off.

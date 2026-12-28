@@ -22,6 +22,51 @@ pub const MIN_FPS: u32 = 1;
 /// Maximum supported frames-per-second value.
 pub const MAX_FPS: u32 = 240;
 
+/// Minimum replay buffer length accepted by `gpu-screen-recorder`.
+pub const MIN_REPLAY_SECS: u32 = 2;
+/// Maximum replay buffer length accepted by `gpu-screen-recorder`.
+pub const MAX_REPLAY_SECS: u32 = 86_400;
+/// Default replay buffer length.
+pub const DEFAULT_REPLAY_SECS: u32 = 30;
+
+/// Replay buffer settings (`[replay]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayConfig {
+    /// Whether recording runs in replay buffer mode.
+    pub enabled: bool,
+    /// Buffer length in seconds.
+    pub seconds: u32,
+}
+
+impl Default for ReplayConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            seconds: DEFAULT_REPLAY_SECS,
+        }
+    }
+}
+
+impl ReplayConfig {
+    /// Buffer length to launch with (`0` = regular recording).
+    ///
+    /// `cli_override` comes from `--replay-buffer` and wins over the file.
+    /// It is never stored in this struct, so it is not saved.
+    pub fn effective_secs(&self, cli_override: Option<u32>) -> u32 {
+        cli_override.unwrap_or(if self.enabled { self.seconds } else { 0 })
+    }
+}
+
+/// Parse a `--replay-buffer` value: `0` (off) or a supported length.
+///
+/// Returns `None` for anything else.
+pub fn parse_replay_flag(value: &str) -> Option<u32> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|s| *s == 0 || (MIN_REPLAY_SECS..=MAX_REPLAY_SECS).contains(s))
+}
+
 /// Audio capture settings.
 ///
 /// v0.1: PC audio loopback, microphone enablement, and microphone device
@@ -78,6 +123,8 @@ pub struct VesperConfig {
     /// Audio capture settings.
     pub audio: AudioConfig,
     pub output: OutputConfig,
+    /// Replay buffer settings.
+    pub replay: ReplayConfig,
 }
 
 // Removing the manual Default impl.
@@ -121,6 +168,15 @@ impl VesperConfig {
                 ),
             });
         }
+        if !(MIN_REPLAY_SECS..=MAX_REPLAY_SECS).contains(&self.replay.seconds) {
+            return Err(ConfigError::Validation {
+                key: "replay.seconds".to_string(),
+                message: format!(
+                    "replay seconds must be in {MIN_REPLAY_SECS}..={MAX_REPLAY_SECS}, found {}",
+                    self.replay.seconds
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -145,6 +201,9 @@ pub struct ConfigFile {
     /// Output recording settings.
     #[serde(default)]
     pub output: OutputFile,
+    /// Replay buffer settings.
+    #[serde(default)]
+    pub replay: ReplayFile,
 }
 
 /// Capture settings as stored in the TOML file.
@@ -195,6 +254,7 @@ impl ConfigFile {
                 microphone: default_microphone(),
             },
             output: OutputFile::default(),
+            replay: ReplayFile::default(),
         }
     }
 
@@ -217,6 +277,10 @@ impl ConfigFile {
             output: OutputFile {
                 dir: config.output.dir.clone(),
                 container: config.output.container.clone(),
+            },
+            replay: ReplayFile {
+                enabled: config.replay.enabled,
+                seconds: config.replay.seconds,
             },
         }
     }
@@ -243,6 +307,10 @@ impl ConfigFile {
             output: OutputConfig {
                 dir: self.output.dir,
                 container: self.output.container,
+            },
+            replay: ReplayConfig {
+                enabled: self.replay.enabled,
+                seconds: self.replay.seconds,
             },
         }
     }
@@ -304,6 +372,31 @@ impl Default for OutputFile {
             container: default_output_container(),
         }
     }
+}
+
+/// Replay buffer settings as stored in the TOML file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayFile {
+    /// Whether replay buffer mode is on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Buffer length in seconds.
+    #[serde(default = "default_replay_seconds")]
+    pub seconds: u32,
+}
+
+impl Default for ReplayFile {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            seconds: default_replay_seconds(),
+        }
+    }
+}
+
+fn default_replay_seconds() -> u32 {
+    DEFAULT_REPLAY_SECS
 }
 
 // ── Serde default values ──────── string for a [`VesperConfig`] (used in tests/logs).

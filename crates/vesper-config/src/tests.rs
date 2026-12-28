@@ -252,3 +252,51 @@ fn config_output_section_invalid_container_rejected() {
     let result = save(&file_path, &config);
     assert!(result.is_err(), "Invalid container should be rejected");
 }
+
+#[test]
+fn replay_defaults_and_missing_section() {
+    let file: crate::ConfigFile = toml::from_str("version = 1").unwrap();
+    let replay = file.into_config().replay;
+    assert!(!replay.enabled);
+    assert_eq!(replay.seconds, 30);
+}
+
+#[test]
+fn replay_round_trips_through_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut config = crate::VesperConfig::default();
+    config.replay.enabled = true;
+    config.replay.seconds = 120;
+    crate::save(&path, &config).unwrap();
+    assert_eq!(crate::load(&path).unwrap().config.replay, config.replay);
+}
+
+#[test]
+fn replay_seconds_out_of_range_is_rejected() {
+    for seconds in [0, 1, 86_401] {
+        let mut config = crate::VesperConfig::default();
+        config.replay.seconds = seconds;
+        assert!(config.validate().is_err(), "{seconds} must be rejected");
+    }
+}
+
+#[test]
+fn replay_flag_parsing() {
+    for (value, expected) in [("0", Some(0)), ("2", Some(2)), ("86400", Some(86_400))] {
+        assert_eq!(crate::parse_replay_flag(value), expected);
+    }
+    for value in ["1", "86401", "-5", "abc", ""] {
+        assert_eq!(crate::parse_replay_flag(value), None, "{value:?}");
+    }
+}
+
+#[test]
+fn replay_flag_overrides_config() {
+    let mut replay = crate::ReplayConfig::default();
+    assert_eq!(replay.effective_secs(None), 0);
+    assert_eq!(replay.effective_secs(Some(10)), 10);
+    replay.enabled = true;
+    assert_eq!(replay.effective_secs(None), 30);
+    assert_eq!(replay.effective_secs(Some(0)), 0);
+}

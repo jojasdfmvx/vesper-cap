@@ -167,19 +167,24 @@ fn spawn_backend_tasks(backend: MockBackend) -> BackendHandles {
 }
 
 /// Spawn the native `GsrCliBackend` and return its channel handles.
-fn parse_replay_buffer_secs() -> u32 {
-    for arg in std::env::args().skip(1) {
-        if let Some(val) = arg.strip_prefix("--replay-buffer=") {
-            if let Ok(secs) = val.parse::<u32>() {
-                return secs;
-            }
-        }
+/// Read `--replay-buffer=<secs>`; an invalid value is ignored with a warning.
+fn parse_replay_buffer_override() -> Option<u32> {
+    let value = std::env::args()
+        .skip(1)
+        .find_map(|arg| arg.strip_prefix("--replay-buffer=").map(str::to_string))?;
+    let parsed = vesper_config::parse_replay_flag(&value);
+    if parsed.is_none() {
+        tracing::warn!(
+            %value,
+            "invalid --replay-buffer (use 0 or 2..=86400); using the config file"
+        );
     }
-    0
+    parsed
 }
 
 fn gsr_options_from_config(
     cfg: &vesper_config::VesperConfig,
+    replay_override: Option<u32>,
 ) -> vesper_core::gsr::GsrRecordingOptions {
     vesper_core::gsr::GsrRecordingOptions {
         output_dir: cfg.output.dir.clone(),
@@ -188,7 +193,7 @@ fn gsr_options_from_config(
         pc_audio: cfg.audio.pc_audio,
         microphone_enabled: cfg.audio.microphone_enabled,
         microphone: cfg.audio.microphone.clone(),
-        replay_buffer_secs: parse_replay_buffer_secs(),
+        replay_buffer_secs: cfg.replay.effective_secs(replay_override),
     }
 }
 
@@ -319,7 +324,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         "backend resolved"
     );
 
-    let gsr_options_arc = Arc::new(Mutex::new(gsr_options_from_config(&config)));
+    let replay_override = parse_replay_buffer_override();
+    let replay_enabled = config.replay.effective_secs(replay_override) > 0;
+    let gsr_options_arc = Arc::new(Mutex::new(gsr_options_from_config(
+        &config,
+        replay_override,
+    )));
 
     // Backend handles depend on the selection. The default fallback to mock
     // (no explicit selection, native gsr absent) logs the warning so the
@@ -586,7 +596,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     return;
                 }
                 if let Ok(mut opts) = gsr_options_arc.lock() {
-                    *opts = gsr_options_from_config(&cfg);
+                    *opts = gsr_options_from_config(&cfg, replay_override);
                 }
             }
 
@@ -765,7 +775,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    ui.set_replay_buffer_enabled(parse_replay_buffer_secs() > 0);
+    ui.set_replay_buffer_enabled(replay_enabled);
     let command_tx_replay = command_tx.clone();
     ui.on_replay_save(move || {
         if let Err(e) = command_tx_replay.try_send(Command::ReplaySave) {
