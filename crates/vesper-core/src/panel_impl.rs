@@ -323,7 +323,7 @@ mod tests {
         let validate = model[1].validation.as_ref().unwrap();
         assert_eq!(validate("45"), ValidationResult::Valid);
         assert!(matches!(validate("1"), ValidationResult::Invalid(_)));
-        assert!(matches!(validate("86401"), ValidationResult::Invalid(_)));
+        assert!(matches!(validate("3601"), ValidationResult::Invalid(_)));
     }
 
     #[test]

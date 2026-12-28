@@ -68,14 +68,22 @@ impl ReplayConfig {
     }
 }
 
-/// Parse a `--replay-buffer` value: `0` (off) or a supported length.
+/// Parse a `--replay-buffer` value: `0` (off), `2..=MAX_REPLAY_SECS`, or clamp values above `MAX_REPLAY_SECS`.
 ///
-/// Returns `None` for anything else.
+/// Returns `None` for invalid inputs (e.g. `1`, negative numbers, non-numeric strings).
 pub fn parse_replay_flag(value: &str) -> Option<u32> {
-    value
-        .parse::<u32>()
-        .ok()
-        .filter(|s| *s == 0 || (MIN_REPLAY_SECS..=MAX_REPLAY_SECS).contains(s))
+    let trimmed = value.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let secs = trimmed.parse::<u32>().unwrap_or(MAX_REPLAY_SECS);
+    if secs == 0 {
+        return Some(0);
+    }
+    if secs < MIN_REPLAY_SECS {
+        return None;
+    }
+    Some(secs.min(MAX_REPLAY_SECS))
 }
 
 /// Audio capture settings.

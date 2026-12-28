@@ -98,8 +98,11 @@ pub fn load(path: &Path) -> Result<LoadedConfig, ConfigError> {
     // Version check: an unknown version is a hard, actionable error.
     check_version(&file, path)?;
 
-    // Fill any missing fields with defaults, then validate ranges.
-    let config = file.into_config();
+    // Fill any missing fields with defaults, clamp legacy replay limits, then validate.
+    let mut config = file.into_config();
+    if config.replay.seconds > crate::model::MAX_REPLAY_SECS {
+        config.replay.seconds = crate::model::MAX_REPLAY_SECS;
+    }
     config.validate()?;
 
     Ok(LoadedConfig {

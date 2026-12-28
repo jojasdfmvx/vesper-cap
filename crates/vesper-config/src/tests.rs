@@ -274,7 +274,7 @@ fn replay_round_trips_through_disk() {
 
 #[test]
 fn replay_seconds_out_of_range_is_rejected() {
-    for seconds in [0, 1, 86_401] {
+    for seconds in [0, 1, 3_601] {
         let mut config = crate::VesperConfig::default();
         config.replay.seconds = seconds;
         assert!(config.validate().is_err(), "{seconds} must be rejected");
@@ -282,11 +282,33 @@ fn replay_seconds_out_of_range_is_rejected() {
 }
 
 #[test]
+fn load_clamps_legacy_replay_seconds_above_max() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "version = 1\n[replay]\nenabled = true\nseconds = 86400\n",
+    )
+    .unwrap();
+    let loaded = crate::load(&path).unwrap();
+    assert!(loaded.diagnostic.is_none());
+    assert!(loaded.config.replay.enabled);
+    assert_eq!(loaded.config.replay.seconds, 3_600);
+}
+
+#[test]
 fn replay_flag_parsing() {
-    for (value, expected) in [("0", Some(0)), ("2", Some(2)), ("86400", Some(86_400))] {
-        assert_eq!(crate::parse_replay_flag(value), expected);
+    for (value, expected) in [
+        ("0", Some(0)),
+        ("2", Some(2)),
+        ("3600", Some(3_600)),
+        ("3601", Some(3_600)),
+        ("86400", Some(3_600)),
+        ("999999999999999", Some(3_600)),
+    ] {
+        assert_eq!(crate::parse_replay_flag(value), expected, "{value:?}");
     }
-    for value in ["1", "86401", "-5", "abc", ""] {
+    for value in ["1", "-5", "abc", ""] {
         assert_eq!(crate::parse_replay_flag(value), None, "{value:?}");
     }
 }
