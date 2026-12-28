@@ -277,6 +277,59 @@ fn parse_backend_arg(args: &[String]) -> Option<String> {
 }
 
 /// Format elapsed seconds as `HH:MM:SS` with leading zeros (idle: `00:00:00`).
+const BANNER_TTL: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BannerKind {
+    Info,
+    Error,
+}
+
+#[derive(Debug, Default)]
+struct BannerState {
+    message: String,
+    kind: Option<BannerKind>,
+    expires_at: Option<Instant>,
+}
+
+impl BannerState {
+    /// Set a transient banner message visible for `BANNER_TTL`.
+    /// An active (non-expired) `Error` is never overwritten by an `Info` message.
+    fn show(&mut self, msg: String, kind: BannerKind, now: Instant) -> String {
+        if let Some(exp) = self.expires_at {
+            if now >= exp {
+                self.clear();
+            }
+        }
+        if kind == BannerKind::Info
+            && self.kind == Some(BannerKind::Error)
+            && self.expires_at.is_some()
+        {
+            return self.message.clone();
+        }
+        self.message = msg;
+        self.kind = Some(kind);
+        self.expires_at = Some(now + BANNER_TTL);
+        self.message.clone()
+    }
+
+    /// Return the active banner message, clearing it once expired.
+    fn current(&mut self, now: Instant) -> String {
+        if let Some(exp) = self.expires_at {
+            if now >= exp {
+                self.clear();
+            }
+        }
+        self.message.clone()
+    }
+
+    fn clear(&mut self) {
+        self.message.clear();
+        self.kind = None;
+        self.expires_at = None;
+    }
+}
+
 fn format_elapsed_hms(secs: u64) -> String {
     format!(
         "{:02}:{:02}:{:02}",
@@ -701,12 +754,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     // State watcher task — polls state_rx for mode changes and ticks the
     // timer every 500ms while recording so it updates live. Always formats
     // as HH:MM:SS with leading zeros (idle: 00:00:00).
+    let banner_state = Arc::new(Mutex::new(BannerState::default()));
     let mut state_rx_clone = state_rx.clone();
     let ui_handle_state = ui_handle.clone();
+    let banner_state_watcher = banner_state.clone();
     tokio::spawn(async move {
         let status_prefix = resolution.selection.status_prefix().to_string();
         let mut last_recording = false;
         let mut recording_start: Option<Instant> = None;
+        let mut last_seen_error: Option<String> = None;
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         loop {
             tokio::select! {
@@ -740,6 +796,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 0
             };
             let last_error_snapshot = state_rx_clone.borrow().last_error.clone();
+            if let Some(err) = last_error_snapshot.as_ref() {
+                if last_error_snapshot != last_seen_error {
+                    let display = vesper_core::detect_kms_server_error(err)
+                        .map(|h| h.to_string())
+                        .unwrap_or_else(|| err.clone());
+                    banner_state_watcher.lock().unwrap().show(
+                        display,
+                        BannerKind::Error,
+                        Instant::now(),
+                    );
+                }
+            }
+            last_seen_error = last_error_snapshot;
+            let banner_state_ui = banner_state_watcher.clone();
             let status_prefix_iter = status_prefix.clone();
             if ui_handle_state
                 .upgrade_in_event_loop(move |ui| {
@@ -751,17 +821,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                     );
                     ui.set_status(status_msg.into());
                     ui.set_recording_time(format_elapsed_hms(elapsed).into());
-                    // KMS server capability error detection — show hint in banner if detected
-                    if let Some(err) = last_error_snapshot.as_ref() {
-                        let hint = vesper_core::detect_kms_server_error(err);
-                        if let Some(hint_str) = hint {
-                            ui.set_banner_message(hint_str.into());
-                        } else {
-                            ui.set_banner_message(err.clone().into());
-                        }
-                    } else {
-                        ui.set_banner_message("".into());
-                    }
+                    let msg = banner_state_ui.lock().unwrap().current(Instant::now());
+                    ui.set_banner_message(msg.into());
                 })
                 .is_err()
             {
@@ -772,6 +833,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Event consumer task
     let mut event_rx_task = event_rx;
     let ui_handle_events = ui_handle.clone();
+    let banner_state_events = banner_state.clone();
     tokio::spawn(async move {
         while let Some(event) = event_rx_task.recv().await {
             tracing::debug!(?event, "engine event");
@@ -782,13 +844,23 @@ fn main() -> Result<(), Box<dyn Error>> {
                         .and_then(|n| n.to_str())
                         .unwrap_or(&path)
                         .to_string();
+                    let msg = banner_state_events.lock().unwrap().show(
+                        format!("Replay saved: {display}"),
+                        BannerKind::Info,
+                        Instant::now(),
+                    );
                     let _ = ui_handle_events.upgrade_in_event_loop(move |ui| {
-                        ui.set_banner_message(format!("Replay saved: {display}").into());
+                        ui.set_banner_message(msg.into());
                     });
                 }
                 EngineEvent::CommandRejected { reason, .. } => {
+                    let msg = banner_state_events.lock().unwrap().show(
+                        reason,
+                        BannerKind::Error,
+                        Instant::now(),
+                    );
                     let _ = ui_handle_events.upgrade_in_event_loop(move |ui| {
-                        ui.set_banner_message(reason.into());
+                        ui.set_banner_message(msg.into());
                     });
                 }
                 _ => {}
@@ -953,6 +1025,101 @@ mod tests {
         // Shutdown like `main()`.
         drop(_guard);
         rt.shutdown_timeout(Duration::from_secs(1));
+    }
+
+    #[test]
+    fn banner_fresh_state_is_empty() {
+        let mut s = BannerState::default();
+        assert_eq!(s.current(Instant::now()), "");
+    }
+
+    #[test]
+    fn banner_persists_for_ttl_then_clears() {
+        let mut state = BannerState::default();
+        let t0 = Instant::now();
+        assert_eq!(
+            state.show("Replay saved: a.mkv".into(), BannerKind::Info, t0),
+            "Replay saved: a.mkv"
+        );
+        assert_eq!(
+            state.current(t0 + Duration::from_millis(500)),
+            "Replay saved: a.mkv"
+        );
+        assert_eq!(
+            state.current(t0 + Duration::from_secs(4)),
+            "Replay saved: a.mkv"
+        );
+        assert_eq!(state.current(t0 + BANNER_TTL), "");
+    }
+
+    #[test]
+    fn banner_error_not_overwritten_by_info_while_active() {
+        let mut state = BannerState::default();
+        let t0 = Instant::now();
+        state.show("save failed".into(), BannerKind::Error, t0);
+        let shown = state.show(
+            "Replay saved: old.mkv".into(),
+            BannerKind::Info,
+            t0 + Duration::from_secs(1),
+        );
+        assert_eq!(shown, "save failed");
+        assert_eq!(state.current(t0 + Duration::from_secs(2)), "save failed");
+        // After error expires, Info can display again.
+        let after = state.show(
+            "Replay saved: new.mkv".into(),
+            BannerKind::Info,
+            t0 + BANNER_TTL,
+        );
+        assert_eq!(after, "Replay saved: new.mkv");
+    }
+
+    #[test]
+    fn banner_error_overwrites_info_immediately() {
+        let mut s = BannerState::default();
+        let t0 = Instant::now();
+        s.show("info".into(), BannerKind::Info, t0);
+        let result = s.show(
+            "error".into(),
+            BannerKind::Error,
+            t0 + Duration::from_secs(1),
+        );
+        assert_eq!(result, "error");
+    }
+
+    #[test]
+    fn banner_error_replaces_error() {
+        let mut s = BannerState::default();
+        let t0 = Instant::now();
+        s.show("error1".into(), BannerKind::Error, t0);
+        let result = s.show(
+            "error2".into(),
+            BannerKind::Error,
+            t0 + Duration::from_secs(1),
+        );
+        assert_eq!(result, "error2");
+    }
+
+    #[test]
+    fn banner_info_replaces_info_and_restarts_ttl() {
+        let mut s = BannerState::default();
+        let t0 = Instant::now();
+        s.show("info1".into(), BannerKind::Info, t0);
+        s.show(
+            "info2".into(),
+            BannerKind::Info,
+            t0 + Duration::from_secs(3),
+        );
+        assert_eq!(s.current(t0 + Duration::from_secs(7)), "info2");
+        assert_eq!(s.current(t0 + Duration::from_secs(8)), "");
+    }
+
+    #[test]
+    fn banner_error_ttl_expires_like_info() {
+        let mut s = BannerState::default();
+        let t0 = Instant::now();
+        s.show("err".into(), BannerKind::Error, t0);
+        assert_eq!(s.current(t0 + Duration::from_secs(4)), "err");
+        assert_eq!(s.current(t0 + BANNER_TTL), "");
     }
 
     #[test]
