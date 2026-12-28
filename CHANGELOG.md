@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- `[replay]` config section: `enabled` (default `false`) and `seconds` (default `30`, valid `2..=86400`) (#59).
+- `--replay-buffer=<secs>` startup override that wins over the config file and is not written back; `0` turns replay off (#59).
+- Invalid `--replay-buffer` values (out of range or non-numeric) log a warning and fall back to the config file (#59).
+- `ReplayPanel` in `vesper-core`: enable toggle and duration presets 15/30/60/120/300 s; non-preset values from the config are kept, not overwritten (#60).
+- Replay Buffer tab enabled in the UI, wired to the config and `GsrRecordingOptions`, locked while recording; new `replay-idle.png` golden (#61).
+
+### Notes
+- A `config.toml` written by 0.4.0 contains a `[replay]` section that v0.3.0 treats as corrupt (unknown field) and falls back to defaults. Going back to v0.3.0 after running 0.4.0 requires deleting the `[replay]` section from `config.toml`.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
