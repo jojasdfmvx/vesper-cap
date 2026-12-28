@@ -221,3 +221,5 @@ seconds = 30   # 2..=86400
 ```
 
 `--replay-buffer` overrides the file for that run and is not saved; `0` turns replay off.
+
+The **Replay Buffer** tab sets the same options. They are locked while recording. Changing one replaces the flag for the rest of the run and saves the setting.

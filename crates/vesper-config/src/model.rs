@@ -49,6 +49,23 @@ impl ReplayConfig {
     pub fn effective_secs(&self, cli_override: Option<u32>) -> u32 {
         cli_override.unwrap_or(if self.enabled { self.seconds } else { 0 })
     }
+
+    /// The settings in effect for this session, with `--replay-buffer` applied.
+    ///
+    /// `0` turns replay off and keeps the stored length.
+    pub fn with_override(&self, cli_override: Option<u32>) -> Self {
+        match cli_override {
+            None => self.clone(),
+            Some(0) => Self {
+                enabled: false,
+                seconds: self.seconds,
+            },
+            Some(seconds) => Self {
+                enabled: true,
+                seconds,
+            },
+        }
+    }
 }
 
 /// Parse a `--replay-buffer` value: `0` (off) or a supported length.
