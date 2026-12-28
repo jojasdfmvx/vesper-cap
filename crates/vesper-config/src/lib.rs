@@ -34,4 +34,6 @@ mod tests;
 pub use error::ConfigError;
 pub use io::{default_config_path, load, save, LoadedConfig};
 pub use mapping::{config_key_to_path, path_to_config_key};
-pub use model::{AudioConfig, ConfigFile, VesperConfig, SUPPORTED_VERSION};
+pub use model::{
+    parse_replay_flag, AudioConfig, ConfigFile, ReplayConfig, VesperConfig, SUPPORTED_VERSION,
+};
