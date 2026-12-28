@@ -21,6 +21,13 @@ impl Default for RecordingConfig {
     }
 }
 
+/// Minimum replay buffer length accepted by `gpu-screen-recorder`.
+pub const MIN_REPLAY_SECS: u32 = 2;
+/// Maximum replay buffer length accepted by `gpu-screen-recorder`.
+pub const MAX_REPLAY_SECS: u32 = 86_400;
+/// Default replay buffer length.
+pub const DEFAULT_REPLAY_SECS: u32 = 30;
+
 /// Where a dropdown's options come from.
 ///
 /// `Static` options are fixed at schema-build time; `Dynamic` options are

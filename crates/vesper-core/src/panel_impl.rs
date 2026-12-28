@@ -1,9 +1,12 @@
-//! Concrete panel implementations for Capture and Audio.
+//! Concrete panel implementations for Capture, Audio, and Replay Buffer.
 //!
 //! These are pure-schema panels registered explicitly in main.rs.
 //! Each panel implements FeaturePanel and exposes its controls via build_model().
 
-use crate::config::{Control, ControlKind, DropdownSource, ValidationResult};
+use crate::config::{
+    Control, ControlKind, DropdownOption, DropdownSource, ValidationResult, DEFAULT_REPLAY_SECS,
+    MAX_REPLAY_SECS, MIN_REPLAY_SECS,
+};
 use crate::error::VesperError;
 use crate::panel::FeaturePanel;
 
@@ -102,6 +105,67 @@ impl FeaturePanel for AudioPanel {
                 config_key: "microphone".into(),
                 default_value: "default".into(),
                 validation: None,
+            },
+        ]
+    }
+
+    fn handle_action(&mut self, _action: &str) -> Result<(), VesperError> {
+        Ok(())
+    }
+}
+
+/// Durations offered by the Replay Buffer panel, in seconds.
+pub const REPLAY_PRESET_SECS: [u32; 5] = [15, 30, 60, 120, 300];
+
+/// Replay Buffer panel: enable toggle and buffer length.
+pub struct ReplayPanel;
+
+impl FeaturePanel for ReplayPanel {
+    fn show_preview(&self) -> bool {
+        false
+    }
+
+    fn id(&self) -> &str {
+        "replay"
+    }
+
+    fn title(&self) -> &str {
+        "Replay Buffer"
+    }
+
+    fn order(&self) -> usize {
+        3 // 2 is reserved for Encoder
+    }
+
+    fn build_model(&self) -> Vec<Control> {
+        let presets = REPLAY_PRESET_SECS
+            .iter()
+            .map(|secs| DropdownOption {
+                label: format!("{secs} s"),
+                value: secs.to_string(),
+            })
+            .collect();
+        vec![
+            Control {
+                kind: ControlKind::Toggle,
+                config_key: "replay_enabled".into(),
+                default_value: "false".into(),
+                validation: None,
+            },
+            Control {
+                kind: ControlKind::Dropdown(DropdownSource::Static(presets)),
+                config_key: "replay_seconds".into(),
+                default_value: DEFAULT_REPLAY_SECS.to_string(),
+                // Any supported length is valid, not only the presets, so a
+                // value from the config file is kept.
+                validation: Some(Box::new(|value| match value.parse::<u32>() {
+                    Ok(v) if (MIN_REPLAY_SECS..=MAX_REPLAY_SECS).contains(&v) => {
+                        ValidationResult::Valid
+                    }
+                    _ => ValidationResult::Invalid(format!(
+                        "replay seconds must be {MIN_REPLAY_SECS}..={MAX_REPLAY_SECS}"
+                    )),
+                })),
             },
         ]
     }
@@ -236,6 +300,30 @@ mod tests {
         // Both panels should show preview in the current implementation
         assert!(capture.show_preview());
         assert!(audio.show_preview());
+    }
+
+    #[test]
+    fn replay_panel_schema() {
+        let panel = ReplayPanel;
+        assert!(!panel.show_preview());
+        assert_eq!((panel.id(), panel.order()), ("replay", 3));
+
+        let model = panel.build_model();
+        assert_eq!(model.len(), 2);
+        assert!(matches!(model[0].kind, ControlKind::Toggle));
+        assert_eq!(model[0].config_key, "replay_enabled");
+        assert_eq!(model[1].config_key, "replay_seconds");
+        assert_eq!(model[1].default_value, "30");
+        let ControlKind::Dropdown(DropdownSource::Static(options)) = &model[1].kind else {
+            panic!("replay_seconds must be a static dropdown");
+        };
+        let values: Vec<_> = options.iter().map(|o| o.value.as_str()).collect();
+        assert_eq!(values, ["15", "30", "60", "120", "300"]);
+
+        let validate = model[1].validation.as_ref().unwrap();
+        assert_eq!(validate("45"), ValidationResult::Valid);
+        assert!(matches!(validate("1"), ValidationResult::Invalid(_)));
+        assert!(matches!(validate("86401"), ValidationResult::Invalid(_)));
     }
 
     #[test]
