@@ -223,11 +223,21 @@ fn parse_replay_buffer_override() -> Option<u32> {
         .skip(1)
         .find_map(|arg| arg.strip_prefix("--replay-buffer=").map(str::to_string))?;
     let parsed = vesper_config::parse_replay_flag(&value);
-    if parsed.is_none() {
-        tracing::warn!(
+    match parsed {
+        None => tracing::warn!(
             %value,
-            "invalid --replay-buffer (use 0 or 2..=86400); using the config file"
-        );
+            "invalid --replay-buffer (use 0 or 2..=3600); using the config file"
+        ),
+        Some(secs) if secs == vesper_core::config::MAX_REPLAY_SECS => {
+            if value.trim().parse::<u32>().unwrap_or(u32::MAX) > secs {
+                tracing::warn!(
+                    %value,
+                    clamped = secs,
+                    "--replay-buffer exceeds maximum; clamping to 3600"
+                );
+            }
+        }
+        Some(_) => {}
     }
     parsed
 }
